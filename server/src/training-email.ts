@@ -4,16 +4,17 @@ import { participantFields, resolvedHod, resolvedHodName } from "./training-eval
 import { trainingPortalUrl } from "./training-portal.js";
 import { attendanceUrl } from "./attendance.js";
 import { z } from "zod";
-import nodemailer, { type SendMailOptions } from "nodemailer";
+import type { SendMailOptions } from "nodemailer";
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { env } from "./env.js";
+import { createSmtpTransport, smtpAuthIssues } from "./smtp-auth.js";
 import { prisma } from "./prisma.js";
 import { emailLogo, emailLogoCid } from "./email-template.js";
 import { ESCALATE_FROM_REMINDER, eligibleTrainingEmailRecipient, nextReminderAt, trainingEmailSchedule } from "./training-email-schedule.js";
 
 export const trainingEmailEnabled = () => process.env.EMAIL_AUTOMATION_ENABLED !== "false";
-export const trainingEmailReady = () => trainingEmailEnabled() && env.emailTransport === "smtp" && !!env.smtpHost && (!env.smtpUser || !!env.smtpPassword);
+export const trainingEmailReady = () => trainingEmailEnabled() && env.emailTransport === "smtp" && !!env.smtpHost && smtpAuthIssues(env).length === 0;
 
 export async function queueTrainingEmails(tx: Prisma.TransactionClient, session: { id: string; dateStart: Date; dateEnd: Date | null }, notify = true, now = new Date()) {
   const participants = await tx.trainingCompletion.findMany({ where: { sessionId: session.id }, include: { employee: true } });
@@ -54,9 +55,7 @@ export async function ensureEvaluationEmails(db = prisma, now = new Date()) {
   return queued;
 }
 
-const transport = nodemailer.createTransport({ host: env.smtpHost, port: env.smtpPort, secure: env.smtpSecure, requireTLS: env.smtpRequireTls,
-  auth: env.smtpUser ? { user: env.smtpUser, pass: env.smtpPassword } : undefined,
-  connectionTimeout: 10000, greetingTimeout: 10000, socketTimeout: 15000, disableFileAccess: true, disableUrlAccess: true });
+const transport = createSmtpTransport(env);
 export const sendSmtpMail = (message: SendMailOptions): Promise<{ rejected?: unknown[] }> => transport.sendMail(message);
 
 // An atomic lease makes overlapping ticks/processes compete for the same job.

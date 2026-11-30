@@ -3,27 +3,23 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { emailTestTemplates, type EmailTestPreview, type EmailTestMessage, type EmailTestResult, type EmailTestStatus } from "@hr-training/shared";
 import { env } from "./env.js";
+import { createSmtpTransport, smtpAuthIssues, smtpUsesMicrosoftOAuth } from "./smtp-auth.js";
 import { developerTrainingDetails, emailLogo, emailLogoCid, previewEmailHtml, renderTrainingEmail } from "./email-template.js";
 
 export const emailTestInput = z.object({ templateId: z.enum(emailTestTemplates), recipient: z.string().trim().email().max(254).transform(value => value.toLowerCase()) });
 class EmailTestError extends Error { constructor(public status: number, message: string) { super(message); } }
 
-export function createEmailTestService(config = env) {
+export function createEmailTestService(config = env, fetchImpl: typeof fetch = fetch) {
   const inbox: EmailTestMessage[] = [];
   const mode = config.emailTransport === "smtp" ? "smtp" : "preview";
-  const transporter = mode === "preview" ? nodemailer.createTransport({ streamTransport: true, buffer: true, newline: "unix" }) : nodemailer.createTransport({
-    host: config.smtpHost, port: config.smtpPort, secure: config.smtpSecure, requireTLS: config.smtpRequireTls,
-    auth: config.smtpUser ? { user: config.smtpUser, pass: config.smtpPassword } : undefined,
-    connectionTimeout: 10000, greetingTimeout: 10000, socketTimeout: 15000,
-    disableFileAccess: true, disableUrlAccess: true
-  });
+  const transporter = mode === "preview" ? nodemailer.createTransport({ streamTransport: true, buffer: true, newline: "unix" }) : createSmtpTransport(config, fetchImpl);
   const status = (): EmailTestStatus => {
     const issues: string[] = [];
     if (!["smtp", "preview"].includes(config.emailTransport)) issues.push("EMAIL_TRANSPORT must be preview or smtp.");
     if (mode === "smtp") {
       if (!config.smtpHost) issues.push("Set SMTP_HOST on the server.");
       if (!Number.isInteger(config.smtpPort) || config.smtpPort < 1 || config.smtpPort > 65535) issues.push("Set a valid SMTP_PORT.");
-      if (config.smtpUser && !config.smtpPassword) issues.push(config.smtpHost === "smtp.gmail.com" ? "Gmail App Password is missing. Run npm run smtp:setup:gmail in the project terminal to enter it privately." : "Set SMTP_PASSWORD on the server.");
+      issues.push(...smtpAuthIssues(config));
       if (!config.smtpTestRecipients.length || config.smtpTestRecipients.some(value => !z.string().email().safeParse(value).success)) issues.push("Set SMTP_TEST_RECIPIENTS to your permitted test email addresses.");
     }
     return { mode, ready: issues.length === 0, from: config.smtpFrom, allowedRecipients: mode === "smtp" ? config.smtpTestRecipients : [], issues };
@@ -38,7 +34,12 @@ export function createEmailTestService(config = env) {
     async verify() {
       assertReady();
       try { if (mode === "smtp") await transporter.verify(); }
-      catch { throw new EmailTestError(502, "SMTP connection failed. Check the server host, port, TLS and credentials."); }
+      catch (error) {
+        if (error instanceof Error && error.message.startsWith("Microsoft sign-in failed")) throw new EmailTestError(502, error.message);
+        throw new EmailTestError(502, smtpUsesMicrosoftOAuth(config)
+          ? "SMTP connection failed. Check the host and port, that SMTP AUTH is on for the mailbox, and that the app has SMTP.SendAsApp and access to the mailbox."
+          : "SMTP connection failed. Check the server host, port, TLS and credentials.");
+      }
       return { mode, message: mode === "preview" ? "Local test inbox is ready. No emails leave this server." : "SMTP connection and authentication succeeded. Delivery still depends on the mail provider." };
     },
     async send(input: z.infer<typeof emailTestInput>, custom?: EmailTestPreview): Promise<EmailTestResult> {
