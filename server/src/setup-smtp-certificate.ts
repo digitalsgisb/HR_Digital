@@ -1,5 +1,5 @@
-// npm run smtp:setup:microsoft-cert [-- --target docker] [--mailbox hr@company.com] [--recipient you@company.com]
-//   [--tenant <tenant id>] [--client <client id>] [--days 730]
+// npm run smtp:setup:microsoft-cert [-- --target docker] [--dir <project folder>] [--mailbox hr@company.com]
+//   [--recipient you@company.com] [--tenant <tenant id>] [--client <client id>] [--days 730]
 // Creates a new sign-in certificate for the Entra app registration "HR Digital Mailer".
 // The private key is written only to the ignored .env file; the public .crt goes to IT.
 import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -29,7 +29,10 @@ async function main() {
   for (let i = 0; i < argv.length; i++) if (argv[i].startsWith("--")) args.set(argv[i].slice(2), argv[i + 1] && !argv[i + 1].startsWith("--") ? argv[++i] : "true");
   const target = args.get("target") ?? "local";
   if (!["local", "docker"].includes(target)) throw new Error("--target must be local or docker.");
-  const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+  // --dir points at the project checkout when this runs inside the Docker image with the
+  // host checkout mounted (the AI PC has Node only inside the container).
+  const root = args.has("dir") ? resolve(args.get("dir")!) : resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+  if (!existsSync(join(root, "docker-compose.yml"))) throw new Error(`${root} is not the HR Digital project folder (no docker-compose.yml). Check --dir.`);
   const envPath = target === "docker" ? join(root, ".env") : join(root, "server", ".env");
   const current = existsSync(envPath) ? readFileSync(envPath, "utf8") : "";
   const saved = dotenv.parse(current);
@@ -75,7 +78,7 @@ Saved. The private key is only in ${envPath} (keep it private, never commit it).
    Thumbprint IT will see: ${cert.thumbprint}
    Valid until: ${cert.notAfter.toISOString().slice(0, 10)}  (put a reminder one month before)
 
-2. After IT has uploaded it, restart the API${target === "docker" ? " (docker compose up -d --build app)" : ""} and run: npm run smtp:check
+2. After IT has uploaded it, ${target === "docker" ? "recreate the app (docker compose up -d app) and run: docker compose exec app npm run smtp:check" : "restart the API and run: npm run smtp:check"}
    Renewing later: run this again, send IT the new .crt, restart only after they upload it, then IT removes the old one.`);
   } finally { rl.close(); }
 }

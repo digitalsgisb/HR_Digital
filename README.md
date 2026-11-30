@@ -312,7 +312,19 @@ Sending from a company mailbox (for example `hr@gcisb.com`) through Microsoft 36
 npm run smtp:setup:microsoft-cert
 ```
 
-It asks for the sending mailbox, a test recipient, the tenant ID, the client ID and the lifetime in days (match IT's "Restrict max certificate lifetime" policy if one is set; default 730). It creates a 2048-bit RSA key and a self-signed certificate on this machine, stores the key only in the ignored server/.env (`SMTP_OAUTH_CERTIFICATE`), and writes the public `hr-digital-mailer-YYYYMMDD.crt` in the project folder. Send that `.crt` to IT; it holds no private key, so email is fine. For Docker, run `npm run smtp:setup:microsoft-cert -- --target docker` on the deployment checkout. It works on Windows and Linux and needs only Node.
+It asks for the sending mailbox, a test recipient, the tenant ID, the client ID and the lifetime in days (match IT's "Restrict max certificate lifetime" policy if one is set; default 730). It creates a 2048-bit RSA key and a self-signed certificate on this machine, stores the key only in the ignored server/.env (`SMTP_OAUTH_CERTIFICATE`), and writes the public `hr-digital-mailer-YYYYMMDD.crt` in the project folder. Send that `.crt` to IT; it holds no private key, so email is fine. It works on Windows and Linux and needs only Node.
+
+   **Production (AI PC, Docker in `/srv/apps/hr`).** The AI PC has Node only inside the image, so run the setup in a one-off container with the checkout mounted. It writes the key to `/srv/apps/hr/.env` and the `.crt` to `/srv/apps/hr`:
+
+   ```bash
+   cd /srv/apps/hr
+   git pull
+   sudo docker compose build app
+   sudo docker compose run --rm --no-deps --user root -v "$PWD:/project" app \
+     npm run smtp:setup:microsoft-cert -- --target docker --dir /project
+   ```
+
+   Copy the `.crt` off the AI PC for IT (for example `scp`). Keep the running app as it is until IT has uploaded it, then `sudo docker compose up -d app` and `sudo docker compose exec app npm run smtp:check`.
 
    Tenants that allow client secrets can use `npm run smtp:setup:microsoft` instead, which asks for the hidden secret value.
 
