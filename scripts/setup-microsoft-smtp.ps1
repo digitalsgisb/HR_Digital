@@ -49,6 +49,7 @@ try {
     SMTP_OAUTH_TENANT_ID = $TenantId.Trim()
     SMTP_OAUTH_CLIENT_ID = $ClientId.Trim()
     SMTP_OAUTH_CLIENT_SECRET = $clientSecret
+    SMTP_OAUTH_CERTIFICATE = ''
     SMTP_FROM = "HR Digital <$Sender>"
     SMTP_TEST_RECIPIENTS = $Recipient
   }

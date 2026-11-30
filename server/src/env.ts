@@ -21,6 +21,8 @@ export const env = {
   smtpOauthTenantId: process.env.SMTP_OAUTH_TENANT_ID?.trim() ?? "",
   smtpOauthClientId: process.env.SMTP_OAUTH_CLIENT_ID?.trim() ?? "",
   smtpOauthClientSecret: process.env.SMTP_OAUTH_CLIENT_SECRET?.trim() ?? "",
+  // Base64 PEM bundle (private key + certificate) for tenants that block client secrets.
+  smtpOauthCertificate: process.env.SMTP_OAUTH_CERTIFICATE?.trim() ?? "",
   smtpFrom: process.env.SMTP_FROM?.trim() || "HR Digital <developer@hr-digital.test>",
   smtpTestRecipients: (process.env.SMTP_TEST_RECIPIENTS ?? "").split(",").map((value) => value.trim().toLowerCase()).filter(Boolean)
 };

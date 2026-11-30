@@ -295,7 +295,7 @@ Sending from a company mailbox (for example `hr@gcisb.com`) through Microsoft 36
 1. **IT administrator, one time:**
    - Entra ID → App registrations → New registration (single tenant), e.g. "HR Digital Mailer".
    - API permissions → Add → *APIs my organization uses* → **Office 365 Exchange Online** → *Application permissions* → **SMTP.SendAsApp** → Grant admin consent.
-   - Certificates & secrets → New client secret. Note its expiry.
+   - Credential: a **certificate** (step 2 below creates it; IT uploads the `.crt` under Certificates & secrets → Certificates → Upload certificate). Use a client secret only if the tenant allows them; many tenants block secrets with the "Block password addition" app management policy.
    - In Exchange Online PowerShell, register the app and grant it only the sending mailbox, then turn on SMTP AUTH for that mailbox:
 
      ```powershell
@@ -305,17 +305,19 @@ Sending from a company mailbox (for example `hr@gcisb.com`) through Microsoft 36
      ```
 
      The Object ID comes from **Enterprise applications**, not App registrations. Permission changes can take up to an hour to apply.
-   - Hand over the tenant ID, client ID and client secret value privately (not by email or chat).
-2. From the project directory, run:
+   - Hand over the tenant ID and client ID (these are not secret).
+2. On the server, from the project directory, create the certificate:
 
 ```powershell
-npm run smtp:setup:microsoft
+npm run smtp:setup:microsoft-cert
 ```
 
-The wizard asks for the sending mailbox, a test recipient, the tenant ID, the client ID and the hidden client secret value. It sets smtp.office365.com:587 with STARTTLS, clears SMTP_PASSWORD, and writes only SMTP keys to the ignored server/.env file. For Docker, run `npm run smtp:setup:microsoft -- -Target docker` on the deployment checkout.
+It asks for the sending mailbox, a test recipient, the tenant ID, the client ID and the lifetime in days (match IT's "Restrict max certificate lifetime" policy if one is set; default 730). It creates a 2048-bit RSA key and a self-signed certificate on this machine, stores the key only in the ignored server/.env (`SMTP_OAUTH_CERTIFICATE`), and writes the public `hr-digital-mailer-YYYYMMDD.crt` in the project folder. Send that `.crt` to IT; it holds no private key, so email is fine. For Docker, run `npm run smtp:setup:microsoft-cert -- --target docker` on the deployment checkout. It works on Windows and Linux and needs only Node.
 
-3. Restart the API and run `npm run smtp:check`. Errors name the cause: `invalid_client` means a wrong or expired secret, and an SMTP authentication failure usually means the mailbox permission or SMTP AUTH step is missing or not applied yet.
-4. Before the secret expires, ask IT for a new one and re-run the wizard. If a secret leaks, IT deletes it in the app registration and sending stops immediately.
+   Tenants that allow client secrets can use `npm run smtp:setup:microsoft` instead, which asks for the hidden secret value.
+
+3. After IT has uploaded the `.crt`, restart the API and run `npm run smtp:check`. It reports the certificate's expiry date. Errors name the cause: `invalid_client` means the certificate isn't uploaded to this app (or the secret is wrong), and an SMTP authentication failure usually means the mailbox permission or SMTP AUTH step is missing or not applied yet.
+4. Renewing: about a month before expiry, run step 2 again and send IT the new `.crt`. Restart only after they upload it, then IT removes the old certificate. If the server is compromised, IT deletes the certificate in the app registration and sending stops immediately.
 
 Exchange Online allows about 30 messages a minute and 10,000 recipients a day per mailbox. Microsoft reference: [OAuth for IMAP, POP and SMTP](https://learn.microsoft.com/en-us/exchange/client-developer/legacy-protocols/how-to-authenticate-an-imap-pop-smtp-application-by-using-oauth).
 

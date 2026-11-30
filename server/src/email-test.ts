@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { emailTestTemplates, type EmailTestPreview, type EmailTestMessage, type EmailTestResult, type EmailTestStatus } from "@hr-training/shared";
 import { env } from "./env.js";
-import { createSmtpTransport, smtpAuthIssues, smtpUsesMicrosoftOAuth } from "./smtp-auth.js";
+import { createSmtpTransport, smtpAuthIssues, smtpCertificateExpiry, smtpUsesMicrosoftOAuth } from "./smtp-auth.js";
 import { developerTrainingDetails, emailLogo, emailLogoCid, previewEmailHtml, renderTrainingEmail } from "./email-template.js";
 
 export const emailTestInput = z.object({ templateId: z.enum(emailTestTemplates), recipient: z.string().trim().email().max(254).transform(value => value.toLowerCase()) });
@@ -40,7 +40,10 @@ export function createEmailTestService(config = env, fetchImpl: typeof fetch = f
           ? "SMTP connection failed. Check the host and port, that SMTP AUTH is on for the mailbox, and that the app has SMTP.SendAsApp and access to the mailbox."
           : "SMTP connection failed. Check the server host, port, TLS and credentials.");
       }
-      return { mode, message: mode === "preview" ? "Local test inbox is ready. No emails leave this server." : "SMTP connection and authentication succeeded. Delivery still depends on the mail provider." };
+      const expiry = mode === "smtp" ? smtpCertificateExpiry(config) : null;
+      const daysLeft = expiry ? Math.floor((expiry.getTime() - Date.now()) / 86400000) : null;
+      const certificate = expiry ? ` The sign-in certificate is valid until ${expiry.toISOString().slice(0, 10)}${daysLeft !== null && daysLeft <= 30 ? ` (${daysLeft} days left: renew it now with npm run smtp:setup:microsoft-cert)` : ""}.` : "";
+      return { mode, message: mode === "preview" ? "Local test inbox is ready. No emails leave this server." : `SMTP connection and authentication succeeded. Delivery still depends on the mail provider.${certificate}` };
     },
     async send(input: z.infer<typeof emailTestInput>, custom?: EmailTestPreview): Promise<EmailTestResult> {
       assertReady();

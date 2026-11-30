@@ -14,3 +14,6 @@ backups/
 !server/prisma/workflow-upgrade.sql
 !server/prisma/evaluation-review-jobs.sql
 !server/prisma/*.sql
+
+# Public certificate files made by npm run smtp:setup:microsoft-cert (sent to IT, not kept in Git)
+hr-digital-mailer-*.crt
