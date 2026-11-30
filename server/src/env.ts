@@ -17,6 +17,10 @@ export const env = {
   smtpRequireTls: process.env.SMTP_REQUIRE_TLS === undefined ? !["localhost", "127.0.0.1", "::1"].includes(process.env.SMTP_HOST?.trim() ?? "") : process.env.SMTP_REQUIRE_TLS === "true",
   smtpUser: process.env.SMTP_USER ?? "",
   smtpPassword: process.env.SMTP_PASSWORD ?? "",
+  // Microsoft 365 (Exchange Online) SMTP signs in with OAuth client credentials instead of a password.
+  smtpOauthTenantId: process.env.SMTP_OAUTH_TENANT_ID?.trim() ?? "",
+  smtpOauthClientId: process.env.SMTP_OAUTH_CLIENT_ID?.trim() ?? "",
+  smtpOauthClientSecret: process.env.SMTP_OAUTH_CLIENT_SECRET?.trim() ?? "",
   smtpFrom: process.env.SMTP_FROM?.trim() || "HR Digital <developer@hr-digital.test>",
   smtpTestRecipients: (process.env.SMTP_TEST_RECIPIENTS ?? "").split(",").map((value) => value.trim().toLowerCase()).filter(Boolean)
 };

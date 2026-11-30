@@ -288,6 +288,37 @@ SMTP_TEST_RECIPIENTS=your-name@company.com
 
 Restart the server after changing settings (recreate the app container for Docker). For port 465 use SMTP_SECURE=true. Use your provider's verified sender and credentials. Multiple permitted test addresses may be separated by commas; each test sends to one address. Credentials stay on the server. SMTP acceptance does not guarantee inbox delivery; check spam and your provider's logs. The test endpoints use the same workspace access controls as the rest of the app, so keep the app behind the existing authenticated tunnel.
 
+### Microsoft 365 / Outlook setup (recommended for company mail)
+
+Sending from a company mailbox (for example `hr@gcisb.com`) through Microsoft 365 keeps staff email internal and out of Junk. Microsoft is retiring password (Basic) sign-in for SMTP, so HR Digital signs in with OAuth instead: an Entra app registration gets a short-lived token and sends as the one mailbox it was granted. No mailbox password is stored, and MFA on the mailbox is unaffected.
+
+1. **IT administrator, one time:**
+   - Entra ID → App registrations → New registration (single tenant), e.g. "HR Digital Mailer".
+   - API permissions → Add → *APIs my organization uses* → **Office 365 Exchange Online** → *Application permissions* → **SMTP.SendAsApp** → Grant admin consent.
+   - Certificates & secrets → New client secret. Note its expiry.
+   - In Exchange Online PowerShell, register the app and grant it only the sending mailbox, then turn on SMTP AUTH for that mailbox:
+
+     ```powershell
+     New-ServicePrincipal -AppId <Application (client) ID> -ObjectId <Enterprise application Object ID>
+     Add-MailboxPermission -Identity hr@gcisb.com -User <Enterprise application Object ID> -AccessRights FullAccess
+     Set-CASMailbox -Identity hr@gcisb.com -SmtpClientAuthenticationDisabled $false
+     ```
+
+     The Object ID comes from **Enterprise applications**, not App registrations. Permission changes can take up to an hour to apply.
+   - Hand over the tenant ID, client ID and client secret value privately (not by email or chat).
+2. From the project directory, run:
+
+```powershell
+npm run smtp:setup:microsoft
+```
+
+The wizard asks for the sending mailbox, a test recipient, the tenant ID, the client ID and the hidden client secret value. It sets smtp.office365.com:587 with STARTTLS, clears SMTP_PASSWORD, and writes only SMTP keys to the ignored server/.env file. For Docker, run `npm run smtp:setup:microsoft -- -Target docker` on the deployment checkout.
+
+3. Restart the API and run `npm run smtp:check`. Errors name the cause: `invalid_client` means a wrong or expired secret, and an SMTP authentication failure usually means the mailbox permission or SMTP AUTH step is missing or not applied yet.
+4. Before the secret expires, ask IT for a new one and re-run the wizard. If a secret leaks, IT deletes it in the app registration and sending stops immediately.
+
+Exchange Online allows about 30 messages a minute and 10,000 recipients a day per mailbox. Microsoft reference: [OAuth for IMAP, POP and SMTP](https://learn.microsoft.com/en-us/exchange/client-developer/legacy-protocols/how-to-authenticate-an-imap-pop-smtp-application-by-using-oauth).
+
 ### Gmail / Google Workspace setup
 
 1. Turn on 2-Step Verification for the sending Google account. Create an App Password named **HR Digital** at https://myaccount.google.com/apppasswords. Use this App Password instead of the normal account password. If the option is unavailable for your Workspace account, ask the Workspace administrator about the permitted SMTP authentication or relay method.

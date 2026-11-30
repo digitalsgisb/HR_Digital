@@ -16,6 +16,7 @@
     "prisma:migrate": "npm --workspace server run prisma:migrate",
     "prisma:seed": "npm --workspace server run prisma:seed",
     "smtp:setup:gmail": "powershell -NoProfile -File scripts/setup-gmail-smtp.ps1",
+    "smtp:setup:microsoft": "powershell -NoProfile -File scripts/setup-microsoft-smtp.ps1",
     "smtp:check": "npm --workspace server run smtp:check"
   },
   "devDependencies": {
