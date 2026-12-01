@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { evaluationSchema, missingFields, reviewDueDate, resolvedHod, reviewerFields } from "./training-evaluation.js";
+import { evaluationSchema, missingFields, reviewDueDate, resolvedHod, reviewerFields, withoutInapplicable, orderedParticipantAnswers } from "./training-evaluation.js";
+import { evaluationPdf } from "./evaluation-pdf.js";
 import { createApp } from "./app.js";
 import { prisma } from "./prisma.js";
 
@@ -23,7 +24,7 @@ test("superior review gates three-month stage, retains drafts, validates dates a
  const server=createApp().listen(0,"127.0.0.1");await new Promise<void>(r=>server.once("listening",r));t.after(()=>new Promise<void>(r=>server.close(()=>r())));const address=server.address();assert.ok(address&&typeof address!=="string");
  const url=`http://127.0.0.1:${address.port}/training/review/${row.reviewToken}`;
  const save=(data:any)=>fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});
- assert.match(await(await fetch(url)).text(),/Sections B, C &amp; D/);
+ assert.match(await(await fetch(url)).text(),/Three-month review/);
  assert.equal((await save({evaluation:{reviewer:"Draft reviewer"}})).status,200);assert.equal(row.review.reviewer,"Draft reviewer");assert.equal(row.reviewSubmittedAt,null);
  assert.equal((await save({evaluation:{},submit:true})).status,400);
  const answers=Object.fromEntries(reviewerFields.map(f=>[f.key,f.options?.[0]|| (f.key.endsWith("Date")?"2020-04-05":"Test acknowledgement")]));
@@ -32,4 +33,19 @@ test("superior review gates three-month stage, retains drafts, validates dates a
  assert.equal((await save({evaluation:answers,submit:true})).status,200);assert.ok(row.reviewSubmittedAt);
  assert.equal((await save({evaluation:{reviewer:"Overwrite"},submit:true})).status,200);assert.equal(row.review.reviewer,answers.reviewer);
  row.session.archivedAt=new Date();assert.equal((await fetch(url)).status,404);
+});
+
+test("follow-up questions are asked only for the answer they depend on", async () => {
+ const base = evaluationSchema.parse({ company: "Sugihara Grand Industries Sdn Bhd", superior: "A", vendor: "B", briefing: "No", relevance: "3", opportunity: "Yes", confidence: "4", assistance: "C" });
+ assert.deepEqual(missingFields(base), []);
+ assert.deepEqual(missingFields({ ...base, confidence: "2" }), ["confidenceReason"]);
+ // A reason typed before the answer changed is dropped rather than kept against "Yes".
+ assert.equal(withoutInapplicable({ ...base, opportunityReason: "No budget" }).opportunityReason, "");
+ assert.equal(withoutInapplicable({ ...base, opportunity: "No", opportunityReason: "No budget" }).opportunityReason, "No budget");
+ assert.ok(missingFields({ improvements: "Other" }, true).includes("improvementOther"));
+ assert.ok(!missingFields({ demonstrated: "Yes" }, true).includes("applicationExamples"));
+ const labels = orderedParticipantAnswers({ evaluation: base, summaryLearning: "L", summaryApplication: "A" }).map(a => a.label.split(".")[0]);
+ assert.deepEqual(labels.filter(l => /^\d$/.test(l)), ["1", "2", "3", "4", "5", "6", "7"]);
+ const pdf = await evaluationPdf({ evaluation: base, summarySubmittedAt: new Date(), summaryLearning: "L", summaryApplication: "A", summaryFeedback: null, summaryNotes: null, summaryAttachments: [], employee: { name: "Test", employeeId: "T1" }, session: { dateStart: new Date(), dateEnd: null, course: { name: "Course" } } });
+ assert.equal(pdf.subarray(0, 5).toString(), "%PDF-");
 });

@@ -107,7 +107,7 @@ export function createTrainingEmailTrackerRouter() {
       where: { id: param(req.params.id), archivedAt: null },
       include: {
         course: true, emailJobs: { select: jobSelect },
-        completions: { select: { employeeId: true, status: true, checkedInAt: true, summarySubmittedAt: true, reviewSubmittedAt: true, employee: { select: { employeeId: true, name: true, email: true, status: true, department: { select: { name: true } } } } }, orderBy: { employee: { employeeId: "asc" } } }
+        completions: { select: { id: true, employeeId: true, status: true, checkedInAt: true, summarySubmittedAt: true, reviewSubmittedAt: true, employee: { select: { employeeId: true, name: true, email: true, status: true, department: { select: { name: true } } } } }, orderBy: { employee: { employeeId: "asc" } } }
       }
     });
     if (!session) throw new HttpError(404, "Training was not found.");
@@ -118,7 +118,7 @@ export function createTrainingEmailTrackerRouter() {
       ready: trainingEmailReady(),
       ...summarizeTrainingEmails(session, events.filter(event => event.outcome === "SENT").length, now),
       participants: session.completions.map(record => ({
-        employeeId: record.employeeId, staffId: record.employee.employeeId, name: record.employee.name || record.employee.employeeId,
+        completionId: record.id, employeeId: record.employeeId, staffId: record.employee.employeeId, name: record.employee.name || record.employee.employeeId,
         department: record.employee.department.name, email: record.employee.email, employeeStatus: record.employee.status,
         attendance: record.status, checkedInAt: record.checkedInAt, summarySubmittedAt: record.summarySubmittedAt, reviewSubmittedAt: record.reviewSubmittedAt,
         emails: Object.fromEntries(session.emailJobs.filter(job => job.employeeId === record.employeeId).map(job => [job.kind, { ...job, state: emailState(job), sends: sends(job.id), ...reminderProgress(job.kind, sends(job.id)) }])),

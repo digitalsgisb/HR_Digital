@@ -62,7 +62,7 @@ const viewMeta: Record<View, { title: string }> = {
   "email-delivery": { title: "Delivery status" },
   "email-settings": { title: "Connection settings" },
   "email-automation": { title: "Email templates" },
-  "notes-library": { title: "Evaluation submissions" },
+  "notes-library": { title: "Evaluations" },
   fleet: { title: "Car usage" },
   "fleet-board": { title: "Live board" },
   "fleet-qr": { title: "Fleet QR" },
@@ -79,6 +79,7 @@ const trainingNav: Array<{ id: View; label: string; icon: LucideIcon }> = [
   { id: "training-calendar", label: "Training calendar", icon: CalendarDays },
   { id: "training-planner", label: "Plan training", icon: CalendarCheck2 },
   { id: "training-records", label: "Training records", icon: GraduationCap },
+  { id: "notes-library", label: "Evaluations", icon: ClipboardCheck },
 
 ];
 
@@ -86,7 +87,6 @@ const emailNav: Array<{id:View;label:string;icon:LucideIcon}> = [
   {id:"email-overview",label:"Overview",icon:LayoutDashboard},
   {id:"email-automation",label:"Email templates",icon:FileText},
   {id:"email-delivery",label:"Delivery status",icon:MailCheck},
-  {id:"notes-library",label:"Evaluation submissions",icon:ClipboardCheck},
   {id:"department-hods",label:"Recipients & HODs",icon:UserCog},
   {id:"email-settings",label:"Connection settings",icon:Settings2},
 ];
@@ -490,7 +490,7 @@ function ActionRow({ icon: Icon, tone, title, copy, button, onClick }: { icon: L
 const featureDescription: Partial<Record<View, string>> = {
   "training-calendar": "See every session and attendee by date.", "training-planner": "Schedule a course and assign employees.",
   "training-records": "Monitor individual requirements and history.", "email-automation": "Run reminders, forms and follow-ups.",
-  "notes-library": "Find employee learning notes instantly."
+  "notes-library": "Read submitted evaluations and download them as PDF."
 };
 
 function TrainingOverview({ dashboard, sessions, navigate }: { dashboard: DashboardSummary | null; sessions: CalendarSession[]; navigate: (view: View) => void }) {

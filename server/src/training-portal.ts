@@ -1,7 +1,9 @@
 import {publicTrainingPage,publicTrainingStyles} from "./public-training-ui.js";
-import {trainingDetailsHeader,trainingDetailsPage, type PublicTrainingDetails} from "./training-details-view.js";
+import {trainingDetailsPage, type PublicTrainingDetails} from "./training-details-view.js";
 import { departmentWithHod } from "./department-hod.js";
-import { participantFields, reviewerFields, evaluationSchema, reviewSchema, missingFields, reviewDueDate, resolvedHod, resolvedHodName, type EvaluationField } from "./training-evaluation.js";
+import { participantFields, reviewerFields, evaluationSchema, reviewSchema, missingFields, reviewDueDate, resolvedHod, resolvedHodName, withoutInapplicable, orderedParticipantAnswers, orderedReviewAnswers, EVALUATION_COMPANY, type EvaluationField } from "./training-evaluation.js";
+import { actionBar, evaluationScript, renderAnswerList, renderAttachments, renderQuestion, renderTextQuestion } from "./evaluation-form.js";
+import { evaluationPdf, evaluationPdfName } from "./evaluation-pdf.js";
 import { workingMorningFrom } from "./training-email-schedule.js";
 import { Router } from "express";
 import { z } from "zod";
@@ -13,6 +15,11 @@ export const summarySchema = z.object({ learning: z.string().trim().max(20000).d
     ctx.addIssue({ code: "custom", message: "Please describe what you learned and how you will apply it." }); if(v.submit && (!v.evaluation || missingFields(v.evaluation).length)) ctx.addIssue({code:"custom",message:"Please complete all Section A questions, including applicable explanations."}); });
 export const trainingPortalUrl = (path: string) => new URL(path, attendanceUrl("placeholder")).toString();
 export function createTrainingReviewRouter() { const router = Router();
+router.get("/training-summaries/:id/pdf",async(req,res,next)=>{try{
+ const record=await prisma.trainingCompletion.findUnique({where:{id:String(req.params.id)},include:{employee:{include:{department:departmentWithHod}},session:{include:{course:true}}}});
+ if(!record?.summarySubmittedAt) throw new AttendanceError(404,"This evaluation has not been submitted yet.");
+ res.set("Cache-Control","no-store").type("pdf").set("Content-Disposition",`${req.query.download?"attachment":"inline"}; filename="${evaluationPdfName(record)}"`).send(await evaluationPdf(record));
+}catch(e){next(e);}});
 router.get("/training-summaries/status",async(_req,res,next)=>{try{
  const now=new Date();const base={summarySubmittedAt:null,status:{in:["REQUIRED","COMPLETED"] as ("REQUIRED"|"COMPLETED")[]},employee:{status:"ACTIVE" as const}};
  const [outstanding,overdue,submitted]=await Promise.all([prisma.trainingCompletion.count({where:{...base,session:{archivedAt:null,dateEnd:{lte:now}}}}),prisma.trainingCompletion.count({where:{...base,session:{archivedAt:null,dateEnd:{lte:new Date(now.getTime()-7*86400000)}}}}),prisma.trainingCompletion.count({where:{summarySubmittedAt:{not:null},session:{archivedAt:null}}})]);
@@ -21,18 +28,16 @@ router.get("/training-summaries/status",async(_req,res,next)=>{try{
 router.put("/training-summaries/:id/comments",async(req,res,next)=>{try{const input=z.object({hrComments:z.string().max(20000)}).parse(req.body);await prisma.trainingCompletion.update({where:{id:String(req.params.id)},data:input});res.json({message:"HR comments saved."});}catch(e){next(e);}});
  router.get("/training-summaries", async (_req, res, next) => { try {
     const records = await prisma.trainingCompletion.findMany({ where: { session: { archivedAt: null } }, include: { employee: {include:{department:departmentWithHod}}, session: { include: { course: true, emailJobs: { where: { kind: "HOD_SUMMARY" }, select: { employeeId: true, status: true, lastError: true } } } } }, orderBy: { session: { dateStart: "desc" } } });
-    res.json(records.map(r => ({ id: r.id, employeeId: r.employee.employeeId, name: r.employee.name || r.employee.employeeId, hodEmail: resolvedHod(r.employee), evaluation: r.evaluation, evaluationLabels:Object.fromEntries(participantFields.map(f=>[f.key,f.label])), reviewLabels:Object.fromEntries(reviewerFields.map(f=>[f.key,f.label])), review: r.review, reviewSubmittedAt:r.reviewSubmittedAt, reviewDueAt:r.session.dateEnd?reviewDueDate(r.session.dateEnd):null, hrComments:r.hrComments, training: r.session.course.name, dateEnd: r.session.dateEnd, attendance: r.status, employeeStatus:r.employee.status, submittedAt: r.summarySubmittedAt, learning: r.summaryLearning, application: r.summaryApplication, feedback: r.summaryFeedback, notes: r.summaryNotes, attachments: r.summaryAttachments || [], delivery: r.session.emailJobs.find(j => j.employeeId === r.employeeId) || null, url: trainingPortalUrl(`/training/summary/${r.summaryToken}`) })));
+    res.json(records.map(r => ({ id: r.id, employeeId: r.employee.employeeId, name: r.employee.name || r.employee.employeeId, hodEmail: resolvedHod(r.employee), department: r.employee.department?.name || "", evaluation: r.evaluation, answers: orderedParticipantAnswers(r), reviewAnswers: r.reviewSubmittedAt ? orderedReviewAnswers(r.review) : [], review: r.review, reviewSubmittedAt:r.reviewSubmittedAt, reviewDueAt:r.session.dateEnd?reviewDueDate(r.session.dateEnd):null, hrComments:r.hrComments, training: r.session.course.name, dateEnd: r.session.dateEnd, attendance: r.status, employeeStatus:r.employee.status, submittedAt: r.summarySubmittedAt, learning: r.summaryLearning, application: r.summaryApplication, feedback: r.summaryFeedback, notes: r.summaryNotes, attachments: r.summaryAttachments || [], delivery: r.session.emailJobs.find(j => j.employeeId === r.employeeId) || null, url: trainingPortalUrl(`/training/summary/${r.summaryToken}`) })));
 }
 catch (e) {
     next(e);
 } }); return router; }
-const shell = (body:string) => publicTrainingPage(`<section class="portal-card">${body}</section>`,{section:"Training evaluation",variant:"evaluation"});
 const token = (value: unknown) => z.string().regex(/^[A-Za-z0-9_-]{20,64}$/).parse(value);
-const details=(s:PublicTrainingDetails)=>`${trainingDetailsHeader(s,"Your training")}${s.notes?`<p class="notes">${escapeHtml(s.notes)}</p>`:""}`;
 export function createTrainingPortalRouter() {
     const router = Router();
     router.get("/portal.css",(_req,res)=>res.type("css").send(publicTrainingStyles));
-    router.get("/portal.js", (_q, r) => r.type("js").send(`const form=document.querySelector('form');if(form) form.addEventListener('submit',async event=>{event.preventDefault();const output=document.querySelector('#message');const buttons=[...form.querySelectorAll('button')];buttons.forEach(b=>b.disabled=true);try{const formData=new FormData(form);const data=Object.fromEntries(formData);const attachments=JSON.parse(document.querySelector('#saved-files')?.textContent||'[]');const files=[...(form.querySelector('[type=file]')?.files||[])];if(attachments.length+files.length>3)throw Error('Attach up to three files.');for(const file of files){if(file.size>2000000)throw Error('Each attachment must be 2 MB or smaller.');const value=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(file);});attachments.push({name:file.name,data:value});}delete data.files;data.attachments=attachments;const evaluation={};for(const key of Object.keys(data))if(key.startsWith("eval_")){evaluation[key.slice(5)]=key==="eval_improvements"?formData.getAll(key).join(" | "):data[key];delete data[key];}data.evaluation=evaluation;data.submit=event.submitter.value==='submit';const response=await fetch(location.pathname,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});const result=await response.json();if(!response.ok)throw Error(result.message||'Could not save.');output.textContent=result.message;location.href=location.pathname+(data.submit?'':'?saved=draft');}catch(e){output.textContent=e.message||'Could not save. Please retry.';}finally{buttons.forEach(b=>b.disabled=false);}});`));
+    router.get("/portal.js", (_q, r) => r.type("js").send(evaluationScript));
     router.get("/details/:token", async (req, res, next) => { try {
         const session = await prisma.trainingSession.findFirst({ where: { detailsToken: token(req.params.token), archivedAt: null }, include: { course: true } });
         if (!session)
@@ -42,17 +47,16 @@ export function createTrainingPortalRouter() {
     catch (e) {
         next(e);
     } });
-    const load = async (value: unknown) => { const record = await prisma.trainingCompletion.findUnique({ where: { summaryToken: token(value) }, include: { employee: {include:{department:departmentWithHod}}, session: { include: { course: true } } } }); if (!record || record.session.archivedAt || !["REQUIRED", "COMPLETED"].includes(record.status) || record.employee.status !== "ACTIVE")
-        throw new AttendanceError(404, "This training summary is unavailable. Contact HR."); if (!record.session.dateEnd || record.session.dateEnd > new Date())
-        throw new AttendanceError(409, "The summary opens after training ends."); return record; };
+    const load = loadSummary;
     router.get("/summary/:token", async (req, res, next) => { try {
         const record = await load(req.params.token);
-        const files = Array.isArray(record.summaryAttachments) ? record.summaryAttachments : [];
-        res.set("Cache-Control", "no-store").type("html").send(shell(`${details(record.session)}<p>Participant: <strong>${escapeHtml(record.employee.name || record.employee.employeeId)}</strong></p>${record.summarySubmittedAt ? "<h2>Summary submitted</h2><p>Thank you. Your completed summary is available to HR and queued for delivery to your HOD.</p>" : `<h2>Training Evaluation Questionnaire — Section A</h2><p>FR-HR-002 · Revision 2 · Effective 15-09-2024</p><p>Complete and return to HR within one week of training completion (due ${escapeHtml(new Date(record.session.dateEnd!.getTime()+7*86400000).toLocaleDateString("en-MY",{timeZone:"Asia/Kuala_Lumpur"}))}). Reminders continue every three days until submission. Save a draft as you work.</p><p>Employee no.: ${escapeHtml(record.employee.employeeId)} · Department: ${escapeHtml(record.employee.department?.name||"")} · HOD: ${escapeHtml(resolvedHodName(record.employee)||resolvedHod(record.employee)||"Not assigned — contact HR")}</p><form>${renderParticipantFields(record.evaluation || {company:record.employee.company||"",superior:record.employee.superiorName||""},record.summaryLearning,record.summaryApplication)}<label>Feedback or support needed<textarea name="feedback" maxlength="20000">${escapeHtml(record.summaryFeedback || "")}</textarea></label><label>Your notes and useful materials<textarea name="notes" maxlength="50000">${escapeHtml(record.summaryNotes || "")}</textarea></label><label>Attachments (up to 3 files, 2 MB each; PDF, Word, text, PNG or JPEG)<input type="file" name="files" multiple accept=".pdf,.docx,.txt,.png,.jpg,.jpeg"></label><p>${files.length} saved attachment(s). Saving a draft retains them.</p><script type="application/json" id="saved-files">${JSON.stringify(files).replace(/</g, "\\u003c")}</script><button value="draft">Save draft</button><button value="submit">Submit evaluation</button></form>`}<p id="message" role="status" tabindex="-1">${req.query.saved === "draft" ? "Draft saved. You can return using the same link." : ""}</p>`));
+        res.set("Cache-Control", "no-store").type("html").send(evaluationShell(participantPage(record, req.query.saved === "draft")));
     }
     catch (e) {
         next(e);
     } });
+    router.get("/summary/:token/people", async (req, res, next) => { try { await load(req.params.token); res.json(await findPeople(req.query.q)); } catch (e) { next(e); } });
+    router.get("/review/:token/people", async (req, res, next) => { try { await loadReview(req.params.token); res.json(await findPeople(req.query.q)); } catch (e) { next(e); } });
     router.post("/summary/:token", async (req, res, next) => { try {
         const record = await load(req.params.token);
         if (record.summarySubmittedAt) {
@@ -60,6 +64,7 @@ export function createTrainingPortalRouter() {
             return;
         }
         const input = summarySchema.parse(req.body);
+        if (input.evaluation) input.evaluation = withoutInapplicable({ ...input.evaluation, company: EVALUATION_COMPANY });
         await prisma.$transaction(async (tx) => { const saved = await tx.trainingCompletion.updateMany({ where: { id: record.id, summarySubmittedAt: null, session: { archivedAt: null }, status: { in: ["REQUIRED", "COMPLETED"] } }, data: { summaryLearning: input.learning, summaryApplication: input.application, summaryFeedback: input.feedback, summaryNotes: input.notes, summaryAttachments: input.attachments, ...(input.evaluation?{evaluation: input.evaluation}:{}), ...(input.submit ? { summarySubmittedAt: new Date() } : {}) } }); if (!saved.count)
             throw new AttendanceError(409, "Summary changed. Please reload."); if (input.submit) {
             await tx.trainingEmailJob.updateMany({ where: { sessionId: record.sessionId, employeeId: record.employeeId, kind: { in: ["FOLLOW_UP", "SUMMARY_REMINDER"] }, status: { in: ["PENDING", "FAILED"] } }, data: { status: "CANCELLED" } });
@@ -73,13 +78,11 @@ export function createTrainingPortalRouter() {
     } });
     router.get("/review/:token", async (req,res,next)=>{try {
       const record=await loadReview(req.params.token);
-      const due=reviewDueDate(record.session.dateEnd!);
-      res.set("Cache-Control","no-store").type("html").send(shell(`${details(record.session)}<h2>Training Evaluation — Sections B, C &amp; D</h2><p>FR-HR-002 · Revision 2. Immediate-superior review due ${escapeHtml(due.toLocaleDateString("en-MY",{timeZone:"Asia/Kuala_Lumpur"}))} (three months after training). Complete C after the feedback session and D after updating the skills map. Names record acknowledgements; they are not verified digital signatures.</p><p>Participant: ${escapeHtml(record.employee.name||record.employee.employeeId)}</p><h3>Participant evaluation</h3>${renderAnswers(participantFields,record.evaluation)}<p class="notes">Learning: ${escapeHtml(record.summaryLearning||"")}
-Application: ${escapeHtml(record.summaryApplication||"")}
-Notes: ${escapeHtml(record.summaryNotes||"")}</p>${record.reviewSubmittedAt?"<h3>Review submitted to HR</h3>" : !record.summarySubmittedAt?"<p>The participant must submit Section A first.</p>":new Date()<due?"<p>The review opens three months after training.</p>":`<form>${renderFields(reviewerFields,record.review)}<p>Save a draft between stages. Submit after the review, feedback and skills-map update are complete.</p><button value="draft">Save draft</button><button value="submit">Submit review to HR</button></form>`}<p id="message" role="status">${req.query.saved==="draft"?"Draft saved.":""}</p>`));
+      res.set("Cache-Control","no-store").type("html").send(evaluationShell(reviewPage(record, req.query.saved==="draft")));
     }catch(e){next(e);}});
     router.post("/review/:token", async(req,res,next)=>{try{
       const input=z.object({evaluation:reviewSchema,submit:z.boolean().default(false)}).parse(req.body);
+      input.evaluation=withoutInapplicable(input.evaluation,true);
       const record=await loadReview(req.params.token);
       if(record.reviewSubmittedAt){res.json({message:"Review already submitted."});return;}
       if(!record.summarySubmittedAt || new Date()<reviewDueDate(record.session.dateEnd!)) throw new AttendanceError(409,"Review opens three months after training, after Section A is submitted.");
@@ -100,17 +103,68 @@ async function loadReview(value:unknown){
  if(!record||record.session.archivedAt||!record.session.dateEnd||!["REQUIRED","COMPLETED"].includes(record.status)||record.employee.status!=="ACTIVE") throw new AttendanceError(404,"This review is unavailable. Contact HR.");
  return record;
 }
-function renderFields(fields:EvaluationField[],value:unknown){
- const data=(value||{}) as Record<string,string>;
- return fields.map(f=>{
-  const name=`eval_${f.key}`, saved=data[f.key]||"", label=escapeHtml(f.label);
-  if(f.multiple)return `<fieldset><legend>${label}</legend>${f.options!.map(o=>`<label class="check"><input type="checkbox" name="${name}" value="${escapeHtml(o)}"${saved.split(" | ").includes(o)?" checked":""}> ${escapeHtml(o)}</label>`).join("")}</fieldset>`;
-  const control=f.options?`<select name="${name}"><option value="">Select an answer</option>${f.options.map(o=>`<option${saved===o?' selected':''}>${escapeHtml(o)}</option>`).join("")}</select>`:f.key.endsWith("Date")?`<input type="date" name="${name}" value="${escapeHtml(saved)}">`:["superior","vendor","reviewer","conductedBy","employeeAcknowledgement","hodAcknowledgement","skillsUpdatedBy"].includes(f.key)?`<input name="${name}" maxlength="20000" value="${escapeHtml(saved)}">`:`<textarea name="${name}" maxlength="20000">${escapeHtml(saved)}</textarea>`;
-  return `<label>${label}${control}</label>`;
- }).join("");
+async function loadSummary(value: unknown) { const record = await prisma.trainingCompletion.findUnique({ where: { summaryToken: token(value) }, include: { employee: {include:{department:departmentWithHod}}, session: { include: { course: true } } } }); if (!record || record.session.archivedAt || !["REQUIRED", "COMPLETED"].includes(record.status) || record.employee.status !== "ACTIVE")
+        throw new AttendanceError(404, "This training summary is unavailable. Contact HR."); if (!record.session.dateEnd || record.session.dateEnd > new Date())
+        throw new AttendanceError(409, "The summary opens after training ends."); return record; }
+const evaluationShell = (body: string) => publicTrainingPage(body, { title: "Training evaluation", section: "Training evaluation", variant: "evaluation" });
+const longDate = (value: Date) => value.toLocaleDateString("en-MY", { timeZone: "Asia/Kuala_Lumpur", day: "numeric", month: "long", year: "numeric" });
+const field = (fields: EvaluationField[], key: string) => fields.find(f => f.key === key)!;
+const questions = (fields: EvaluationField[], keys: string[], data: Record<string, string>) => keys.map(key => renderQuestion(field(fields, key), data)).join("");
+const section = (title: string, body: string, note = "") => `<section class="eval-section"><h2>${escapeHtml(title)}</h2>${note ? `<p class="eval-section-note">${escapeHtml(note)}</p>` : ""}${body}</section>`;
+const record = (rows: Array<[string, string]>) => `<dl class="eval-record">${rows.map(([label, value]) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`).join("")}</dl>`;
+const message = (draft: boolean) => `<p id="message" role="status" tabindex="-1"${draft ? ' data-state="success"' : ""}>${draft ? "Draft saved. Open the same link to carry on." : ""}</p>`;
+function header(title: string, course: string, when: Date, lead: string) {
+  return `<header class="eval-head"><p class="eval-ref">Form FR-HR-002, revision 2</p><h1>${escapeHtml(title)}</h1><p class="eval-course"><strong>${escapeHtml(course)}</strong><span>${escapeHtml(longDate(when))}</span></p><p class="eval-lead">${lead}</p></header>`;
 }
-export function renderAnswers(fields:EvaluationField[],value:unknown){const data=(value||{}) as Record<string,string>;return fields.map(f=>`<p><strong>${escapeHtml(f.label)}</strong><br>${escapeHtml(data[f.key]||"Not entered")}</p>`).join("");}
+const sectionAAnswers = (r: { evaluation: unknown; summaryLearning: string | null; summaryApplication: string | null; summaryFeedback: string | null; summaryNotes: string | null }) =>
+  renderAnswerList(participantFields.filter(f => f.key !== "company"), r.evaluation, { relevance: [["3. What skills or knowledge did you learn?", r.summaryLearning]], opportunityReason: [["5. In which areas of your job will you apply the skills?", r.summaryApplication]] }, [["Feedback or support needed", r.summaryFeedback], ["Notes and useful materials", r.summaryNotes]]);
+const done = (title: string, body: string) => `<div class="eval-done"><span class="eval-done-mark" aria-hidden="true"></span><div><h2>${escapeHtml(title)}</h2><p>${body}</p></div></div>`;
 
-function renderParticipantFields(value:unknown, learning:string|null, application:string|null){
- return renderFields(participantFields.slice(0,6),value)+`<label>3. What skills / knowledge did you learn? *<textarea name="learning" maxlength="20000">${escapeHtml(learning||"")}</textarea></label>`+renderFields(participantFields.slice(6,8),value)+`<label>5. In which areas of your job will you apply the skills? *<textarea name="application" maxlength="20000">${escapeHtml(application||"")}</textarea></label>`+renderFields(participantFields.slice(8),value);
+type PortalRecord = Awaited<ReturnType<typeof loadSummary>>;
+
+function participantPage(r: PortalRecord, draft: boolean) {
+  const s = r.session, due = new Date(s.dateEnd!.getTime() + 7 * 86400000), late = due < new Date();
+  const hod = resolvedHodName(r.employee) || resolvedHod(r.employee) || "Not assigned yet — HR will add one";
+  const saved = { ...((r.evaluation || {}) as Record<string, string>) };
+  if (!saved.superior) saved.superior = r.employee.superiorName || "";
+  const facts = record([["Participant", r.employee.name || r.employee.employeeId], ["Employee no.", r.employee.employeeId], ["Department", r.employee.department?.name || "—"], ["Company", EVALUATION_COMPANY], ["Head of department", hod]]);
+  if (r.summarySubmittedAt) {
+    return `${header("Training evaluation", s.course.name, s.dateStart, "Thank you. This is what you submitted.")}${facts}${done("Evaluation submitted", `Received ${escapeHtml(longDate(r.summarySubmittedAt))}. HR has your answers and a PDF copy is sent to your head of department.`)}<section class="eval-section"><h2>Your answers</h2>${sectionAAnswers(r)}</section>`;
+  }
+  const lead = `${late ? "This was due" : "Please submit by"} <strong>${escapeHtml(longDate(due))}</strong>. Reminders arrive every three days until you submit. Save a draft any time and come back with the same link.`;
+  const files = Array.isArray(r.summaryAttachments) ? r.summaryAttachments as Array<{ name: string }> : [];
+  return `${header("Training evaluation", s.course.name, s.dateStart, lead)}${facts}<form class="eval-form" novalidate><input type="hidden" name="eval_company" value="${escapeHtml(EVALUATION_COMPANY)}">`
+    + section("Before the course", questions(participantFields, ["superior", "vendor", "briefing", "briefingFeeling"], saved))
+    + section("The course", questions(participantFields, ["relevance"], saved) + renderTextQuestion("learning", "3. What skills or knowledge did you learn?", r.summaryLearning))
+    + section("Back at work", questions(participantFields, ["opportunity", "opportunityReason"], saved) + renderTextQuestion("application", "5. In which areas of your job will you apply the skills?", r.summaryApplication) + questions(participantFields, ["confidence", "confidenceReason", "assistance"], saved))
+    + section("Anything else", renderTextQuestion("feedback", "Feedback on the training, or support you need", r.summaryFeedback, false) + renderTextQuestion("notes", "Your notes and useful materials", r.summaryNotes, false) + renderAttachments(files), "Optional. Notes and files go to HR and your head of department with the evaluation.")
+    + `${message(draft)}${actionBar("Submit evaluation")}</form>`;
 }
+
+function reviewPage(r: Awaited<ReturnType<typeof loadReview>>, draft: boolean) {
+  const due = reviewDueDate(r.session.dateEnd!), participant = r.employee.name || r.employee.employeeId;
+  const lead = `Three months after training, review how ${escapeHtml(participant)} is applying it. Fill in C after your feedback discussion and D after updating the skills map; save a draft between stages. Typed names record acknowledgement; they are not digital signatures.`;
+  const facts = record([["Participant", participant], ["Employee no.", r.employee.employeeId], ["Review opens", longDate(due)]]);
+  const sectionA = `<details class="eval-section eval-a"><summary><h2>Participant's evaluation (Section A)</h2></summary>${r.summarySubmittedAt ? sectionAAnswers(r) : "<p>Not submitted yet.</p>"}</details>`;
+  const head = header("Three-month review", r.session.course.name, r.session.dateStart, lead) + facts;
+  if (r.reviewSubmittedAt) return `${head}${done("Review submitted to HR", `Received ${escapeHtml(longDate(r.reviewSubmittedAt))}.`)}<section class="eval-section"><h2>Your review</h2>${renderAnswerList(reviewerFields, r.review)}</section>${sectionA}`;
+  if (!r.summarySubmittedAt) return `${head}<p class="eval-wait">The participant has not submitted Section A yet. This review opens once they do.</p>`;
+  if (new Date() < due) return `${head}<p class="eval-wait">This review opens on <strong>${escapeHtml(longDate(due))}</strong>, three months after training.</p>${sectionA}`;
+  const saved = (r.review || {}) as Record<string, string>;
+  return `${head}${sectionA}<form class="eval-form" novalidate>`
+    + section("B.I Applying the skills", questions(reviewerFields, ["demonstrated", "applicationExamples", "applied"], saved))
+    + section("B.II Effect on job performance", questions(reviewerFields, ["impact", "improvements", "improvementOther"], saved))
+    + section("B.III Training effectiveness", questions(reviewerFields, ["effectiveness", "objectives", "improvement", "reviewer", "reviewDate"], saved))
+    + section("C. Feedback discussion", questions(reviewerFields, ["discussionDate", "conductedBy", "employeeAcknowledgement", "hodAcknowledgement", "hodDate"], saved), "Complete after you discuss this review with the participant.")
+    + section("D. Skills map", questions(reviewerFields, ["skillsUpdatedBy", "skillsUpdatedDate"], saved), "Complete after the participant's skills map is updated.")
+    + `${message(draft)}${actionBar("Submit review to HR")}</form>`;
+}
+
+/** Name suggestions for the superior / reviewer fields. Names and departments of active staff only. */
+async function findPeople(value: unknown) {
+  const q = z.string().trim().min(2).max(60).safeParse(value);
+  if (!q.success) return [];
+  const rows = await prisma.employee.findMany({ where: { status: "ACTIVE", name: { not: null }, OR: [{ name: { contains: q.data, mode: "insensitive" } }, { employeeId: { startsWith: q.data, mode: "insensitive" } }] }, select: { name: true, department: { select: { name: true } } }, orderBy: { name: "asc" }, take: 8 });
+  return rows.map(row => ({ name: row.name!, detail: row.department?.name || "" }));
+}
+

@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, CalendarDays, Check, MapPin, RefreshCw, RotateCcw } from "lucide-react";
 import { workflowRequest } from "./FleetAccess";
+import { apiPath } from "./api-base";
 import { errorText, optimistic } from "./optimistic";
 
 type Phase = "UPCOMING" | "IN_PROGRESS" | "FOLLOW_UP";
@@ -15,7 +16,7 @@ type TrainingSummary = {
 type EmailCell = { id: string; kind: string; state: "SCHEDULED" | "SENDING" | "SENT" | "RECURRING" | "FAILED" | "CANCELLED"; recipient: string; dueAt: string; sentAt: string | null; lastError: string | null; sends: number; reminders: number; escalated: boolean };
 type HistoryEvent = { id: string; kind: string; recipient: string; cc: string[]; outcome: "SENT" | "FAILED"; error: string | null; createdAt: string };
 type Participant = {
-  employeeId: string; staffId: string; name: string; department: string; email: string | null; employeeStatus: string;
+  completionId: string; employeeId: string; staffId: string; name: string; department: string; email: string | null; employeeStatus: string;
   attendance: string; checkedInAt: string | null; summarySubmittedAt: string | null; reviewSubmittedAt: string | null;
   emails: Record<string, EmailCell>; history: HistoryEvent[];
 };
@@ -132,6 +133,7 @@ function TrainingEmailDetail({ id, onBack, showNotice }: { id: string; onBack: (
                   <strong>{stop.label}</strong>
                   <small><span className="visually-hidden">{stateWord[stop.status]}: </span>{stop.detail}</small>
                   {stop.extra && <small className="journey-extra">{stop.extra}</small>}
+                  {stop.key === "SUBMITTED" && stop.status === "done" && <a className="journey-link" href={apiPath(`/api/training-summaries/${person.completionId}/pdf`)} target="_blank" rel="noreferrer">View form</a>}
                   {stop.status === "failed" && stop.jobId && <button className="tracker-retry" disabled={busy} onClick={() => retry(stop.jobId!)}><RotateCcw size={12} />Retry</button>}
                 </li>)}
               </ol>

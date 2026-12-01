@@ -1,6 +1,7 @@
 import { departmentWithHod } from "./department-hod.js";
 import { trainingEmailTemplate, renderConfiguredTrainingEmail, trainingEmailCopies } from "./training-email-templates.js";
-import { participantFields, resolvedHod, resolvedHodName } from "./training-evaluation.js";
+import { answerText, participantFields, resolvedHod, resolvedHodName } from "./training-evaluation.js";
+import { evaluationPdf, evaluationPdfName } from "./evaluation-pdf.js";
 import { trainingPortalUrl } from "./training-portal.js";
 import { attendanceUrl } from "./attendance.js";
 import { z } from "zod";
@@ -102,8 +103,12 @@ export async function processTrainingEmails(now = new Date(), db = prisma, sendM
       const recipient = (reviewAction ? reviewerEmail : job.kind === "HOD_SUMMARY" ? hodEmail : job.employee.email!).trim().toLowerCase();
       if (summaryAction && !(await db.trainingEmailJob.count({where:{...owned,session:{archivedAt:null,completions:{some:{employeeId:job.employeeId,summarySubmittedAt:null}}}}}))) continue;
       const hodSummary = job.kind === "HOD_SUMMARY";
-      const summaryText = hodSummary ? [`Training summary: ${session.course.name}`,`Participant: ${job.employee.name || job.employee.employeeId}`,`Learning: ${completion?.summaryLearning||""}`,`Application: ${completion?.summaryApplication||""}`,`Feedback: ${completion?.summaryFeedback||""}`,`Notes: ${completion?.summaryNotes||""}`, ...participantFields.map(f=>`${f.label}: ${(completion?.evaluation as Record<string,string>|null)?.[f.key]||"Not entered"}`)].join("\n\n") : "";
+      // The HOD gets the form as a PDF; the email itself only carries the headline answers.
+      const answers = (completion?.evaluation || {}) as Record<string, string>;
+      const answer = (key: string) => answerText(participantFields.find(f => f.key === key)!, answers[key]);
+      const summaryText = hodSummary ? [`${job.employee.name || job.employee.employeeId} submitted the training evaluation for ${session.course.name}.`, "", `Relevance to their job: ${answer("relevance")}`, `Confidence applying the skills: ${answer("confidence")}`, `Opportunity to apply the skills: ${answer("opportunity")}`, `Assistance requested from their superior: ${answer("assistance")}`, "", "The complete evaluation (FR-HR-002, Section A) is attached as a PDF, with any files the participant added."].join("\n") : "";
       const files = hodSummary && Array.isArray(completion?.summaryAttachments) ? completion.summaryAttachments as Array<{name:string;data:string}> : [];
+      const formPdf = hodSummary && completion ? [{ filename: evaluationPdfName({ ...completion, employee: job.employee, session }), content: await evaluationPdf({ ...completion, review: null, reviewSubmittedAt: null, employee: job.employee, session }), contentType: "application/pdf", contentDisposition: "attachment" as const }] : [];
       const hodName=resolvedHodName(job.employee)||"Head of Department";
       const recipientName=hodSummary?hodName:reviewAction?(job.employee.superiorEmail?job.employee.superiorName||"Reviewer":hodName):details.name;
       const content=renderConfiguredTrainingEmail(settings,details,actionUrl,false,summaryText,recipientName);
@@ -116,7 +121,7 @@ export async function processTrainingEmails(now = new Date(), db = prisma, sendM
       const copies = trainingEmailCopies(settings,recipient,hodEmail,extraEmails);
       const messageId = `<training-${job.id}${(job.kind==="SUMMARY_REMINDER"||reviewAction)?`-${job.sentAt?.getTime()||0}`:""}@hr-digital.local>`;
       Object.assign(attempt, { recipient, cc: copies.cc ? copies.cc.split(", ") : [], messageId });
-      const result = await sendMail({ from: env.smtpFrom, to: recipient, ...copies, replyTo:settings.replyTo||undefined, messageId, subject:content.subject, text:content.text, html:content.html, attachments: [...files.map(file=>({filename:file.name,content:Buffer.from(file.data.split(",")[1],"base64"),contentType:file.data.slice(5,file.data.indexOf(";")),contentDisposition:"attachment" as const})),{ filename: "sugihara-logo.png", content: emailLogo, contentType: "image/png", cid: emailLogoCid, contentDisposition: "inline" }] });
+      const result = await sendMail({ from: env.smtpFrom, to: recipient, ...copies, replyTo:settings.replyTo||undefined, messageId, subject:content.subject, text:content.text, html:content.html, attachments: [...formPdf, ...files.map(file=>({filename:file.name,content:Buffer.from(file.data.split(",")[1],"base64"),contentType:file.data.slice(5,file.data.indexOf(";")),contentDisposition:"attachment" as const})),{ filename: "sugihara-logo.png", content: emailLogo, contentType: "image/png", cid: emailLogoCid, contentDisposition: "inline" }] });
       if (result.rejected?.length) throw new Error("Recipient rejected");
       await recordTrainingEmailEvent(db, job, attempt, "SENT");
       await db.trainingEmailJob.updateMany({ where: owned, data: { status: recurring ? "PENDING" : "SENT", ...(recurring ? {dueAt:nextReminderAt(now),attempts:0} : {}), recipient, sentAt: new Date(), claimToken: null, lockedAt: null, lastError: null } });
