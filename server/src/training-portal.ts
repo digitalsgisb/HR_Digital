@@ -1,4 +1,4 @@
-import {publicTrainingPage,publicTrainingStyles} from "./public-training-ui.js";
+import {publicTrainingPage,publicTrainingStyles,portalFacts,portalHead} from "./public-training-ui.js";
 import {trainingDetailsPage, type PublicTrainingDetails} from "./training-details-view.js";
 import { departmentWithHod } from "./department-hod.js";
 import { participantFields, reviewerFields, evaluationSchema, reviewSchema, missingFields, reviewDueDate, resolvedHod, resolvedHodName, withoutInapplicable, orderedParticipantAnswers, orderedReviewAnswers, EVALUATION_COMPANY, type EvaluationField } from "./training-evaluation.js";
@@ -117,10 +117,10 @@ const longDate = (value: Date) => value.toLocaleDateString("en-MY", { timeZone: 
 const field = (fields: EvaluationField[], key: string) => fields.find(f => f.key === key)!;
 const questions = (fields: EvaluationField[], keys: string[], data: Record<string, string>) => keys.map(key => renderQuestion(field(fields, key), data)).join("");
 const section = (title: string, body: string, note = "") => `<section class="eval-section"><h2>${escapeHtml(title)}</h2>${note ? `<p class="eval-section-note">${escapeHtml(note)}</p>` : ""}${body}</section>`;
-const record = (rows: Array<[string, string]>) => `<dl class="eval-record">${rows.map(([label, value]) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`).join("")}</dl>`;
+const record = (rows: Array<[string, string]>) => portalFacts(rows);
 const message = (draft: boolean) => `<p id="message" role="status" tabindex="-1"${draft ? ' data-state="success"' : ""}>${draft ? "Draft saved. Open the same link to carry on." : ""}</p>`;
 function header(title: string, course: string, when: Date, lead: string) {
-  return `<header class="eval-head"><p class="eval-ref">Form FR-HR-002, revision 2</p><h1>${escapeHtml(title)}</h1><p class="eval-course"><strong>${escapeHtml(course)}</strong><span>${escapeHtml(longDate(when))}</span></p><p class="eval-lead">${lead}</p></header>`;
+  return portalHead({ ref: "Form FR-HR-002, revision 2", title, course, when: longDate(when), lead });
 }
 const sectionAAnswers = (r: { evaluation: unknown; summaryLearning: string | null; summaryApplication: string | null; summaryFeedback: string | null; summaryNotes: string | null }) =>
   renderAnswerList(participantFields.filter(f => f.key !== "company"), r.evaluation, { relevance: [["3. What skills or knowledge did you learn?", r.summaryLearning]], opportunityReason: [["5. In which areas of your job will you apply the skills?", r.summaryApplication]] }, [["Feedback or support needed", r.summaryFeedback], ["Notes and useful materials", r.summaryNotes]]);
