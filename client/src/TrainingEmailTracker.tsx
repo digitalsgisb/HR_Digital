@@ -102,15 +102,36 @@ function TrainingEmailDetail({ id, onBack, showNotice }: { id: string; onBack: (
     });
   };
   const [confirmRemove, setConfirmRemove] = useState<Participant | null>(null);
-  const setRemoved = async (person: Participant, removed: boolean) => {
-    setBusy(true); setError("");
-    try {
-      await workflowRequest(`/training-email/trainings/${encodeURIComponent(id)}/participants/${encodeURIComponent(person.employeeId)}/${removed ? "remove" : "restore"}`, {});
-      showNotice(removed ? `${person.name} was removed. No more reminders will be sent to them.` : `${person.name} was restored. Evaluation reminders will resume.`);
-      setConfirmRemove(null);
-      await load(true);
-    } catch (e) { setError(e instanceof Error ? e.message : "Could not update this participant."); }
-    finally { setBusy(false); }
+  const replacePerson = (employeeId: string, change: (person: Participant) => Participant) => setData(current => current && {
+    ...current, participants: current.participants.map(person => person.employeeId === employeeId ? change(person) : person),
+  });
+  // The row changes at once; the server confirms in the background and a failure puts it back.
+  const setRemoved = (person: Participant, removed: boolean) => {
+    setError(""); setConfirmRemove(null);
+    const counted = person.employeeStatus === "ACTIVE";
+    const shift = (current: TrainingDetail, by: number) => counted ? {
+      eligible: current.evaluations.eligible + by,
+      submitted: current.evaluations.submitted + (person.summarySubmittedAt ? by : 0),
+      outstanding: current.evaluations.outstanding + (!person.summarySubmittedAt ? by : 0),
+    } : current.evaluations;
+    void optimistic(() => {
+      if (removed) {
+        setData(current => current && { ...current, evaluations: shift(current, -1) });
+        replacePerson(person.employeeId, current => ({ ...current, attendance: "NOT_REQUIRED", emails: Object.fromEntries(Object.entries(current.emails).map(([kind, cell]) => [kind, stopsOnRemove(cell) ? { ...cell, state: cell.sentAt ? "SENT" : "CANCELLED" } : cell])) }));
+        showNotice(`${person.name} removed. No more emails will go to them for this training.`);
+      } else {
+        setData(current => current && { ...current, evaluations: shift(current, 1) });
+        replacePerson(person.employeeId, current => ({ ...current, attendance: current.checkedInAt ? "COMPLETED" : "REQUIRED" }));
+        showNotice(`${person.name} restored. Evaluation reminders will resume.`);
+      }
+      return () => {
+        setData(current => current && { ...current, evaluations: shift(current, removed ? 1 : -1) });
+        replacePerson(person.employeeId, () => person);
+      };
+    }, () => workflowRequest(`/training-email/trainings/${encodeURIComponent(id)}/participants/${encodeURIComponent(person.employeeId)}/${removed ? "remove" : "restore"}`, {}), { ids: [person.completionId] }).then(result => {
+      if (result.ok) void load(true);
+      else setError(`${person.name} was not ${removed ? "removed" : "restored"}. ${errorText(result.error, "Please try again.")}`);
+    });
   };
   const ended = data ? new Date(data.dateEnd ?? data.dateStart).getTime() < Date.now() : false;
   const outstanding = (person: Participant) => ended && !person.summarySubmittedAt && person.employeeStatus === "ACTIVE" && ["REQUIRED", "COMPLETED"].includes(person.attendance);
@@ -135,12 +156,13 @@ function TrainingEmailDetail({ id, onBack, showNotice }: { id: string; onBack: (
           {people.map(person => {
             const stops = journeyFor(person, data, ended, outstanding(person));
             const current = stops.find(stop => stop.current);
-            return <Fragment key={person.employeeId}><article className="journey-row">
+            const removed = person.attendance === "NOT_REQUIRED";
+            return <Fragment key={person.employeeId}><article className={`journey-row${removed ? " removed" : ""}`}>
               <div className="journey-person"><strong>{person.name}</strong><small>{person.staffId} · {person.department}</small><small>{person.email || "No email address"}</small>
-                <span className={`journey-now ${current?.status ?? "complete"}`}>{person.attendance === "NOT_REQUIRED" ? "Removed by HR" : current ? current.now : "Journey complete"}</span>
-                {ended && (person.attendance === "NOT_REQUIRED"
-                  ? <button className="tracker-retry tracker-participant-action" disabled={busy} onClick={() => void setRemoved(person, false)}><Undo2 size={12} />Restore participant</button>
-                  : ["REQUIRED", "COMPLETED"].includes(person.attendance) && <button className="tracker-retry tracker-participant-action" disabled={busy} onClick={() => setConfirmRemove(person)}><UserMinus size={12} />Remove participant</button>)}</div>
+                <span className={`journey-now ${removed ? "removed" : current?.status ?? "complete"}`}>{removed ? "Removed by HR" : current ? current.now : "Journey complete"}</span>
+                {ended && (removed
+                  ? <button className="participant-action" onClick={() => setRemoved(person, false)}><Undo2 size={13} />Restore participant</button>
+                  : ["REQUIRED", "COMPLETED"].includes(person.attendance) && <button className="participant-action remove" onClick={() => setConfirmRemove(person)}><UserMinus size={13} />Remove participant</button>)}</div>
               <ol className="journey-rail-grid journey-rail" style={{ ["--reached" as string]: lastReached(stops) }} aria-label={`Journey for ${person.name}`}>
                 {stops.map(stop => <li key={stop.key} className={`journey-stop ${stop.status}${stop.current ? " current" : ""}`} title={stop.error ?? undefined}>
                   <span className="journey-node" aria-hidden="true">{stop.status === "done" ? <Check size={12} strokeWidth={3} /> : stop.status === "failed" || stop.status === "late" ? "!" : null}</span>
@@ -160,11 +182,34 @@ function TrainingEmailDetail({ id, onBack, showNotice }: { id: string; onBack: (
         </div>
         {!people.length && <p className="tracker-empty">No participants match this filter.</p>}
         <div className="journey-legend"><span className="done"><i />Done</span><span className="current"><i />Up next</span><span className="waiting"><i />Scheduled</span><span className="late"><i />Failed or overdue</span><span className="skipped"><i />Not needed</span></div>
-        {confirmRemove && <div className="tracker-remove-confirm" role="alertdialog" aria-labelledby="remove-participant-title"><strong id="remove-participant-title">Remove {confirmRemove.name} from this training?</strong><p>Their evaluation reminders, HOD copy and 3-month review emails stop. Emails already sent stay in the history, and you can restore them later.</p><div className="toolbar-actions"><button className="button button-secondary" disabled={busy} onClick={() => setConfirmRemove(null)}>Keep participant</button><button className="button button-primary" disabled={busy} onClick={() => void setRemoved(confirmRemove, true)}>{busy ? "Removing…" : "Remove participant"}</button></div></div>}
+        {confirmRemove && <RemoveParticipantDialog person={confirmRemove} onCancel={() => setConfirmRemove(null)} onConfirm={() => setRemoved(confirmRemove, true)} />}
         <p className="field-help tracker-empty">“Sent” means the mail server accepted the email; it does not confirm the email was opened. Evaluation reminders go out every three days at 9:00 am (weekends move to Monday) until the participant submits. From the 5th reminder the HOD and immediate superior are copied.</p>
       </section>
     </>}
   </section>;
+}
+
+const stopsOnRemove = (cell: EmailCell) => ["SCHEDULED", "RECURRING", "SENDING", "FAILED"].includes(cell.state);
+
+/** Confirms a removal and shows which of this person's emails it stops. */
+function RemoveParticipantDialog({ person, onCancel, onConfirm }: { person: Participant; onCancel: () => void; onConfirm: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => { dialog.current?.showModal(); }, []);
+  const stopping = trackerKinds.map(([kind, label]) => [label, person.emails[kind]] as const).filter(([, cell]) => cell && stopsOnRemove(cell)) as Array<[string, EmailCell]>;
+  const pendingEvaluation = !person.summarySubmittedAt && !stopping.some(([, cell]) => ["FOLLOW_UP", "SUMMARY_REMINDER"].includes(cell.kind));
+  const initials = person.name.split(/\s+/).filter(Boolean).map(part => part[0]).slice(0, 2).join("");
+  return <dialog ref={dialog} className="training-delete-dialog participant-remove-dialog" aria-labelledby="remove-participant-title" aria-describedby="remove-participant-note" onCancel={onCancel} onClose={onCancel}>
+    <h2 id="remove-participant-title">Remove from this training?</h2>
+    <div className="participant-remove-person"><span className="avatar" aria-hidden="true">{initials}</span><span><strong>{person.name}</strong><small>{person.staffId} · {person.department}</small></span></div>
+    <h3>Emails that will stop</h3>
+    <ul className="participant-remove-stops">
+      {stopping.map(([label, cell]) => <li key={cell.id}><strong>{label}</strong><span>{cell.state === "RECURRING" ? `${cell.reminders || cell.sends} sent · next ${shortDay(cell.dueAt)}` : cell.state === "FAILED" ? "Failed, waiting for retry" : cell.state === "SENDING" ? "Sending now" : `Due ${short(cell.dueAt)}`}</span></li>)}
+      {pendingEvaluation && <li><strong>Evaluation request and reminders</strong><span>Not sent yet</span></li>}
+      {!stopping.length && !pendingEvaluation && <li><strong>Nothing is scheduled</strong><span>No future emails will be created</span></li>}
+    </ul>
+    <p id="remove-participant-note">Emails already sent stay in their history. You can restore them from this page later.</p>
+    <div className="toolbar-actions"><button type="button" className="button button-secondary" onClick={() => dialog.current?.close()}>Keep participant</button><button type="button" className="button button-danger" autoFocus onClick={onConfirm}><UserMinus size={15} />Remove participant</button></div>
+  </dialog>;
 }
 
 type StopStatus = "done" | "waiting" | "future" | "failed" | "late" | "skipped";
