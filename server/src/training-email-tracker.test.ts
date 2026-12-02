@@ -95,7 +95,7 @@ test("tracker routes return per-participant email status and only retry failed e
   assert.equal((await fetch(`${base}/jobs/emp-1-INVITATION/retry`, { method: "POST" })).status, 409);
 });
 
-test("HR can remove a participant from ended training to stop their emails, and restore them", async () => {
+test("HR can remove a participant from a training to stop their emails, and restore them", async () => {
   const record = { id: "c1", status: "COMPLETED", checkedInAt: now as Date | null, session: { dateStart: at("2026-11-10T01:00Z"), dateEnd: at("2026-11-10T09:00Z") } };
   const calls: any[] = [];
   const tx = {
@@ -104,20 +104,17 @@ test("HR can remove a participant from ended training to stop their emails, and 
   };
   const db = { $transaction: (fn: any) => fn(tx) } as any;
 
-  assert.deepEqual(await setParticipantRemoved("s1", "e1", true, now, db), { removed: true, cancelled: 2 });
+  assert.deepEqual(await setParticipantRemoved("s1", "e1", true, db), { removed: true, cancelled: 2 });
   assert.equal(record.status, "NOT_REQUIRED");
   const cancel = calls.find(call => call[0] === "jobs")[1];
   assert.deepEqual(cancel.where, { sessionId: "s1", employeeId: "e1", status: { in: ["PENDING", "SENDING", "FAILED"] } });
   assert.equal(cancel.data.status, "CANCELLED"); assert.equal(cancel.data.lastError, REMOVED_BY_HR);
-  await assert.rejects(setParticipantRemoved("s1", "e1", true, now, db), /already excluded/);
+  await assert.rejects(setParticipantRemoved("s1", "e1", true, db), /already excluded/);
 
   calls.length = 0;
-  assert.deepEqual(await setParticipantRemoved("s1", "e1", false, now, db), { removed: false, reopened: 2 });
+  assert.deepEqual(await setParticipantRemoved("s1", "e1", false, db), { removed: false, reopened: 2 });
   assert.equal(record.status, "COMPLETED");
   const reopen = calls.find(call => call[0] === "jobs")[1];
-  assert.equal(reopen.where.lastError, REMOVED_BY_HR); assert.deepEqual(reopen.where.kind, { in: ["HOD_SUMMARY", "SUPERIOR_REVIEW"] });
+  assert.equal(reopen.where.lastError, REMOVED_BY_HR); assert.deepEqual(reopen.where.kind, { in: ["INVITATION", "REMINDER", "HOD_SUMMARY", "SUPERIOR_REVIEW"] });
 
-  // Not before the training has ended.
-  record.session.dateEnd = at("2026-11-20T09:00Z");
-  await assert.rejects(setParticipantRemoved("s1", "e1", true, now, db), /after the training has ended/);
 });

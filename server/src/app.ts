@@ -1,6 +1,7 @@
 import { createTrainingPortalRouter, createTrainingReviewRouter } from "./training-portal.js";
 import { createTrainingEmailSettingsRouter } from "./training-email-settings.js";
 import { createTrainingEmailTrackerRouter } from "./training-email-tracker.js";
+import { createTrainingManageRouter } from "./training-manage.js";
 import { createFleetWorkflowRouter } from "./fleet-workflow.js";
 import { createVehicleBookingRouter } from "./vehicle-booking.js";
 import { createFleetBoardRouter } from "./fleet-board.js";
@@ -36,6 +37,7 @@ export const createApp = () => {
   app.use("/api", createTrainingReviewRouter());
   app.use("/api", createTrainingEmailSettingsRouter());
   app.use("/api", createTrainingEmailTrackerRouter());
+  app.use("/api", createTrainingManageRouter());
   app.use("/api", createRouter());
 
   if (env.nodeEnv === "production") {

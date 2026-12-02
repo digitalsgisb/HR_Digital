@@ -9,6 +9,8 @@ export type TrainingAttendee = {
   status: string;
   hours?: number;
   checkedInAt?: string | null;
+  staffId?: string;
+  email?: string | null;
 };
 
 export type CalendarSession = {
@@ -24,6 +26,10 @@ export type CalendarSession = {
   capacity: number;
   status: "Scheduled" | "In progress" | "Completed";
   attendees: TrainingAttendee[];
+  startsAt?: string;
+  endsAt?: string | null;
+  deliveryMethod?: string;
+  notes?: string;
 };
 
 export const trainingSessions: CalendarSession[] = [];

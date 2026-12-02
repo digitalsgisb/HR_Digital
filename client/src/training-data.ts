@@ -10,8 +10,8 @@ export function toCalendarSession(session: SessionListItem, now = new Date()): C
     id: session.id, date: malaysiaDate(new Date(session.dateStart)), time: malaysiaTime(session.dateStart),
     endTime: session.dateEnd ? malaysiaTime(session.dateEnd) : "", title: session.course.name, code: session.course.code,
     category: session.course.category || "Development", trainer: session.trainerName || "", venue: session.venue || "",
-    capacity: session.capacity ?? 0, status: completed ? "Completed" : inProgress ? "In progress" : "Scheduled",
-    attendees: completions.map((record) => ({ id: record.employee.id, name: record.employee.name || record.employee.employeeId,
+    capacity: session.capacity ?? 0, startsAt: session.dateStart, endsAt: session.dateEnd ?? null, deliveryMethod: session.deliveryMethod || "", notes: session.notes || "", status: completed ? "Completed" : inProgress ? "In progress" : "Scheduled",
+    attendees: completions.map((record) => ({ id: record.employee.id, staffId: record.employee.employeeId, email: record.employee.email, name: record.employee.name || record.employee.employeeId,
       section: record.employee.section, line: record.employee.line, group: record.employee.group,
       department: record.employee.department.name, role: record.employee.role || "", hours: record.hours, checkedInAt: record.checkedInAt,
       status: record.status.toLowerCase().replaceAll("_", " ").replace(/^./, (letter) => letter.toUpperCase()) }))

@@ -83,14 +83,14 @@ const param = (value: string | string[] | undefined) => (Array.isArray(value) ? 
 
 export const REMOVED_BY_HR = "Participant removed from this training by HR.";
 // Evaluation request / reminders are re-created by ensureEvaluationEmails on restore;
-// these follow-ups are only created once, so a restore re-opens them.
-const restorableKinds = ["HOD_SUMMARY", "SUPERIOR_REVIEW"];
+// the rest are only created once, so a restore re-opens them. An invitation whose
+// training has started is cancelled again by the worker (its delivery window has passed).
+export const restorableKinds = ["INVITATION", "REMINDER", "HOD_SUMMARY", "SUPERIOR_REVIEW"];
 
-export async function setParticipantRemoved(sessionId: string, employeeId: string, removed: boolean, now = new Date(), db = prisma) {
+export async function setParticipantRemoved(sessionId: string, employeeId: string, removed: boolean, db = prisma) {
   return db.$transaction(async tx => {
     const record = await tx.trainingCompletion.findFirst({ where: { sessionId, employeeId, session: { archivedAt: null } }, include: { session: { select: { dateStart: true, dateEnd: true } } } });
     if (!record) throw new HttpError(404, "Participant was not found in this training.");
-    if ((record.session.dateEnd ?? record.session.dateStart) > now) throw new HttpError(409, "Participants can be removed here only after the training has ended.");
     if (removed) {
       if (!["REQUIRED", "COMPLETED"].includes(record.status)) throw new HttpError(409, "This participant is already excluded from training emails.");
       await tx.trainingCompletion.update({ where: { id: record.id }, data: { status: "NOT_REQUIRED" } });
@@ -150,8 +150,8 @@ export function createTrainingEmailTrackerRouter() {
     });
   }));
 
-  // Removes a participant from an ended training (status NOT_REQUIRED) so no more
-  // evaluation, HOD or review emails go to them, or brings them back.
+  // Removes a participant from a training (status NOT_REQUIRED) so no more emails go
+  // to them, or brings them back. Their history and sent emails are kept.
   router.post("/training-email/trainings/:id/participants/:employeeId/:action", asyncHandler(async (req, res) => {
     const action = z.enum(["remove", "restore"]).parse(param(req.params.action));
     res.json(await setParticipantRemoved(param(req.params.id), param(req.params.employeeId), action === "remove"));

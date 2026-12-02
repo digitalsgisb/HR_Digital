@@ -42,6 +42,7 @@ import { malaysiaDate } from "./calendar-utils";
 import { toCalendarSession } from "./training-data";
 import type { Department, Employee } from "./types";
 import { EmployeeForm } from "./EmployeeForm";
+import { ManageTraining } from "./ManageTraining";
 import { workflowRequest } from "./FleetAccess";
 import {
   employeeTrainingRows,
@@ -58,7 +59,7 @@ const viewMeta: Record<View, { title: string }> = {
   "training-overview": { title: "Training overview" },
   "training-calendar": { title: "Training calendar" },
   "training-planner": { title: "Plan training" },
-  "training-records": { title: "Employee training records" },
+  "training-records": { title: "Manage training" },
   "email-overview": { title: "Email overview" },
   "email-tracker": { title: "Training tracker" },
   "email-delivery": { title: "Delivery status" },
@@ -80,7 +81,7 @@ const trainingNav: Array<{ id: View; label: string; icon: LucideIcon }> = [
   { id: "training-overview", label: "Training overview", icon: Activity },
   { id: "training-calendar", label: "Training calendar", icon: CalendarDays },
   { id: "training-planner", label: "Plan training", icon: CalendarCheck2 },
-  { id: "training-records", label: "Training records", icon: GraduationCap },
+  { id: "training-records", label: "Manage training", icon: GraduationCap },
   { id: "notes-library", label: "Evaluations", icon: ClipboardCheck },
 
 ];
@@ -211,8 +212,9 @@ function AdminApp() {
 
   const [trainingError, setTrainingError] = useState("");
   const [trainingLoading, setTrainingLoading] = useState(true);
-  const loadTraining = async () => {
-    setTrainingLoading(true); setTrainingError("");
+  // `quiet` refreshes in the background after a change, without the loading message.
+  const loadTraining = async (quiet = false) => {
+    if (!quiet) setTrainingLoading(true); setTrainingError("");
     try { setCalendarSessions((await api.getSessions()).map((session) => toCalendarSession(session))); }
     catch { setTrainingError("Training could not be loaded. Check the server connection and retry."); }
     finally { setTrainingLoading(false); }
@@ -272,12 +274,12 @@ function AdminApp() {
           {activeView === "overview" && <Overview dashboard={dashboard} sessions={calendarSessions} navigate={navigate} />}
           {activeView === "employees" && <EmployeesDatabase showNotice={setNotice} onAssignmentsChanged={() => { void loadTraining(); }} />}
           {activeView === "training-overview" && <TrainingOverview dashboard={dashboard} sessions={calendarSessions} navigate={navigate} />}
-          {activeView === "training-calendar" && <TrainingCalendar onTrack={openTracker} sessions={calendarSessions} selectedDate={selectedDate} setSelectedDate={setSelectedDate} navigate={navigate} onDelete={deleteTraining} onRefresh={() => { void loadTraining(); api.getDashboard().then(setDashboard).catch(() => {}); }} />}
+          {activeView === "training-calendar" && <TrainingCalendar onTrack={openTracker} sessions={calendarSessions} selectedDate={selectedDate} setSelectedDate={setSelectedDate} navigate={navigate} onDelete={deleteTraining} onRefresh={() => { void loadTraining(true); api.getDashboard().then(setDashboard).catch(() => {}); }} />}
           {activeView === "training-planner" && <TrainingPlanner initialDate={selectedDate} onCreate={(session, message) => {
             setCalendarSessions((current) => [...current, session]); setSelectedDate(session.date);
             setNotice(message); setTrainingError(""); api.getDashboard().then(setDashboard).catch(() => {}); navigate("training-calendar");
           }} />}
-          {activeView === "training-records" && <TrainingRecords sessions={calendarSessions} onDelete={deleteTraining} onRefresh={() => { void loadTraining(); api.getDashboard().then(setDashboard).catch(() => {}); }} />}
+          {activeView === "training-records" && <ManageTraining sessions={calendarSessions} setSessions={setCalendarSessions} showNotice={setNotice} onDelete={deleteTraining} onRefresh={() => { void loadTraining(true); api.getDashboard().then(setDashboard).catch(() => {}); }} />}
           {activeView === "email-overview" && <EmailOverview onOpen={view => view === "email-tracker" ? openTracker(null) : navigate(view)}/>}
           {activeView === "email-tracker" && <TrainingEmailTracker key={tracker.visit} initialSessionId={tracker.sessionId} showNotice={setNotice}/>}
           {activeView === "email-delivery" && <EmailDelivery/>}
@@ -587,12 +589,6 @@ function EmployeesDatabase({ showNotice, onAssignmentsChanged }: { showNotice: S
   return <><section className="page-stack"><div className="page-toolbar"><label className="search-field"><Search size={17} /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search employees, departments or emails" /></label><div className="toolbar-actions"><label className="button button-secondary upload-button"><Upload size={16} />{importing ? "Reading…" : "Import employees"}<input type="file" accept=".csv,.xlsx" disabled={importing} onChange={(e) => { void previewFile(e.target.files?.[0]); e.target.value = ""; }} /></label><EmployeeEmailImport employees={employees} onImported={refresh} showNotice={showNotice} /><button className="button button-primary" onClick={() => setEditor(null)}><Plus size={16} /> Add employee</button></div></div><ProductionRosterImport onSaved={async () => { await refresh(); onAssignmentsChanged(); }} />{preview && <ImportPreview preview={preview} busy={importing} onImport={() => { void commit(); }} onDismiss={() => setPreview(null)} />}<div className="metric-grid compact-metrics"><MetricCard icon={UsersRound} label="Active employees" onClick={() => chooseFilter("active")} selected={quickFilter.kind === "active"} value={String(activeCount)} detail={`${employees.length} total records`} tone="burgundy" /><MetricCard icon={UsersRound} label="Departments" onClick={() => chooseFilter("departments")} selected={quickFilter.kind === "departments"} value={new Set(employees.map((person) => person.department.name)).size} detail="Browse by department below" tone="violet" /><MetricCard icon={MailCheck} label="With email" onClick={() => chooseFilter("with")} selected={quickFilter.kind === "with"} value={employees.filter((person) => person.email).length} detail="Email address recorded" tone="green" /><MetricCard icon={UserCog} label="Without email" onClick={() => chooseFilter("without")} selected={quickFilter.kind === "without"} value={employees.filter((person) => !person.email).length} detail="Included in employee records" tone="blue" /></div><div className="employee-directory-anchor" ref={directoryRef}><EmployeeDirectory onDepartmentChanged={refresh} key={quickFilter.version} employees={employees} query={query} initialEmailFilter={quickFilter.kind === "with" || quickFilter.kind === "without" ? quickFilter.kind : "all"} initialStatus={quickFilter.kind === "active" ? "ACTIVE" : "all"} onOpen={(person) => { setError(""); setProfile(person); }} /></div></section>{profileDialog}{editorDialog}</>;
 }
 
-function TrainingRecords({ sessions, onDelete, onRefresh }: { sessions: CalendarSession[]; onDelete: (id: string) => Promise<void>; onRefresh: () => void }) {
-  const [query, setQuery] = useState("");
-  const organization = useOrganizationFilter(sessions.flatMap(session => session.attendees));
-  const records = sessions.flatMap((session) => session.attendees.map((employee) => ({ session, employee }))).filter(({session,employee}) => organization.matches(employee) && (session.title + " " + employee.name + " " + employee.department + " " + (employee.section || "") + " " + (employee.line || "") + " " + (employee.group || "")).toLowerCase().includes(query.toLowerCase()));
-  return <section className="page-stack"><label className="search-field"><Search size={17} /><input placeholder="Search training, employee, section, line or group" value={query} onChange={(event) => setQuery(event.target.value)} /></label><div className="directory-filters">{organization.controls}</div><section className="card data-card"><SectionHeader title="Employee training records" />{records.length ? <div className="table-wrap"><table className="data-table"><thead><tr><th>Employee</th><th>Department</th><th>Section</th><th>Line / unit</th><th>Group</th><th>Training</th><th>Date</th><th>Status</th><th>Check-in (Malaysia)</th><th>Hours</th><th>Manage</th></tr></thead><tbody>{records.map(({session,employee}) => <tr key={session.id + employee.id}><td>{employee.name}</td><td>{employee.department}</td><td>{employee.section || "—"}</td><td>{employee.line || "—"}</td><td>{employee.group || "—"}</td><td>{session.title}</td><td>{session.date}</td><td>{employee.status}</td><td>{employee.checkedInAt ? new Date(employee.checkedInAt).toLocaleString("en-MY", {timeZone:"Asia/Kuala_Lumpur"}) : "—"}</td><td>{employee.hours ?? 0}</td><td><TrainingAttendance sessionId={session.id} onRefresh={onRefresh}/><TrainingDeleteButton session={session} onDelete={onDelete} /></td></tr>)}</tbody></table></div> : <p className="training-empty">No training records found. Saved training plans and attendance records will appear here.</p>}</section></section>;
-}
 
 function NotesLibrary({ showNotice }: { showNotice: ShowNotice }) {
   return <TrainingSummaries />;

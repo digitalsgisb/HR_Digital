@@ -47,6 +47,7 @@ export type SessionListItem = {
   venue?: string | null;
   capacity?: number | null;
   deliveryMethod?: string | null;
+  notes?: string | null;
   attendanceEnabled?: boolean;
   completions?: Array<{ id: string; status: string; hours: number; checkedInAt?: string | null; attendanceSource?: string | null; employee: Employee }>;
   scopeType: string;

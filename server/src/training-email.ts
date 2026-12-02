@@ -17,8 +17,9 @@ import { ESCALATE_FROM_REMINDER, eligibleTrainingEmailRecipient, nextReminderAt,
 export const trainingEmailEnabled = () => process.env.EMAIL_AUTOMATION_ENABLED !== "false";
 export const trainingEmailReady = () => trainingEmailEnabled() && env.emailTransport === "smtp" && !!env.smtpHost && smtpAuthIssues(env).length === 0;
 
-export async function queueTrainingEmails(tx: Prisma.TransactionClient, session: { id: string; dateStart: Date; dateEnd: Date | null }, notify = true, now = new Date()) {
-  const participants = await tx.trainingCompletion.findMany({ where: { sessionId: session.id }, include: { employee: true } });
+// `only` limits the invitations to some participants, e.g. people added to an existing plan.
+export async function queueTrainingEmails(tx: Prisma.TransactionClient, session: { id: string; dateStart: Date; dateEnd: Date | null }, notify = true, now = new Date(), only?: string[]) {
+  const participants = await tx.trainingCompletion.findMany({ where: { sessionId: session.id, ...(only ? { employeeId: { in: only } } : {}) }, include: { employee: true } });
   const recipients = participants.filter(record => eligibleTrainingEmailRecipient(record.employee, record.status));
   const schedule = notify ? trainingEmailSchedule(session.dateStart, now) : [];
   const result = await tx.trainingEmailJob.createMany({ data: recipients.flatMap(record => schedule.map(job => ({ ...job, sessionId: session.id, employeeId: record.employeeId, recipient: record.employee.email!.trim().toLowerCase() }))), skipDuplicates: true });
