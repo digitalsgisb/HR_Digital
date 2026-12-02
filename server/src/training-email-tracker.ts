@@ -81,6 +81,29 @@ class HttpError extends Error { constructor(public readonly status: number, mess
 const asyncHandler = (handler: (req: Request, res: Response) => Promise<void>) => (req: Request, res: Response, next: NextFunction) => { handler(req, res).catch(next); };
 const param = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value ?? "");
 
+export const REMOVED_BY_HR = "Participant removed from this training by HR.";
+// Evaluation request / reminders are re-created by ensureEvaluationEmails on restore;
+// these follow-ups are only created once, so a restore re-opens them.
+const restorableKinds = ["HOD_SUMMARY", "SUPERIOR_REVIEW"];
+
+export async function setParticipantRemoved(sessionId: string, employeeId: string, removed: boolean, now = new Date(), db = prisma) {
+  return db.$transaction(async tx => {
+    const record = await tx.trainingCompletion.findFirst({ where: { sessionId, employeeId, session: { archivedAt: null } }, include: { session: { select: { dateStart: true, dateEnd: true } } } });
+    if (!record) throw new HttpError(404, "Participant was not found in this training.");
+    if ((record.session.dateEnd ?? record.session.dateStart) > now) throw new HttpError(409, "Participants can be removed here only after the training has ended.");
+    if (removed) {
+      if (!["REQUIRED", "COMPLETED"].includes(record.status)) throw new HttpError(409, "This participant is already excluded from training emails.");
+      await tx.trainingCompletion.update({ where: { id: record.id }, data: { status: "NOT_REQUIRED" } });
+      const cancelled = await tx.trainingEmailJob.updateMany({ where: { sessionId, employeeId, status: { in: activeStatuses } }, data: { status: "CANCELLED", claimToken: null, lockedAt: null, lastError: REMOVED_BY_HR } });
+      return { removed: true, cancelled: cancelled.count };
+    }
+    if (record.status !== "NOT_REQUIRED") throw new HttpError(409, "This participant is not removed.");
+    await tx.trainingCompletion.update({ where: { id: record.id }, data: { status: record.checkedInAt ? "COMPLETED" : "REQUIRED" } });
+    const reopened = await tx.trainingEmailJob.updateMany({ where: { sessionId, employeeId, kind: { in: restorableKinds }, status: "CANCELLED", lastError: REMOVED_BY_HR }, data: { status: "PENDING", attempts: 0, lastError: null } });
+    return { removed: false, reopened: reopened.count };
+  });
+}
+
 export function createTrainingEmailTrackerRouter() {
   const router = Router();
 
@@ -125,6 +148,13 @@ export function createTrainingEmailTrackerRouter() {
         history: events.filter(event => event.employeeId === record.employeeId)
       }))
     });
+  }));
+
+  // Removes a participant from an ended training (status NOT_REQUIRED) so no more
+  // evaluation, HOD or review emails go to them, or brings them back.
+  router.post("/training-email/trainings/:id/participants/:employeeId/:action", asyncHandler(async (req, res) => {
+    const action = z.enum(["remove", "restore"]).parse(param(req.params.action));
+    res.json(await setParticipantRemoved(param(req.params.id), param(req.params.employeeId), action === "remove"));
   }));
 
   // Retries one failed email; the scheduled worker still applies every eligibility check.

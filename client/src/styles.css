@@ -1303,3 +1303,6 @@ body.fleet-access-mode { min-height: 100svh; overflow: visible; }
   .evaluation-actions, .evaluation-actions .button { width: 100%; justify-content: center; }
   .evaluation-answers dd { margin-left: 0; }
 }
+.tracker-participant-action{margin-top:6px;align-self:flex-start}
+.tracker-remove-confirm{position:sticky;bottom:12px;margin:12px 0;padding:14px 16px;border:1px solid var(--line);border-radius:var(--r-sm);background:#fff;box-shadow:0 6px 24px rgba(0,0,0,.12)}
+.tracker-remove-confirm p{margin:6px 0 10px}

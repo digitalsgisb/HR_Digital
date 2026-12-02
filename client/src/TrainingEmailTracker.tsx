@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, CalendarDays, Check, MapPin, RefreshCw, RotateCcw } from "lucide-react";
+import { ArrowLeft, ArrowRight, CalendarDays, Check, MapPin, RefreshCw, RotateCcw, Undo2, UserMinus } from "lucide-react";
 import { workflowRequest } from "./FleetAccess";
 import { apiPath } from "./api-base";
 import { errorText, optimistic } from "./optimistic";
@@ -101,6 +101,17 @@ function TrainingEmailDetail({ id, onBack, showNotice }: { id: string; onBack: (
       else setError(`The email was not queued. ${errorText(result.error, "Please try again.")}`);
     });
   };
+  const [confirmRemove, setConfirmRemove] = useState<Participant | null>(null);
+  const setRemoved = async (person: Participant, removed: boolean) => {
+    setBusy(true); setError("");
+    try {
+      await workflowRequest(`/training-email/trainings/${encodeURIComponent(id)}/participants/${encodeURIComponent(person.employeeId)}/${removed ? "remove" : "restore"}`, {});
+      showNotice(removed ? `${person.name} was removed. No more reminders will be sent to them.` : `${person.name} was restored. Evaluation reminders will resume.`);
+      setConfirmRemove(null);
+      await load(true);
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not update this participant."); }
+    finally { setBusy(false); }
+  };
   const ended = data ? new Date(data.dateEnd ?? data.dateStart).getTime() < Date.now() : false;
   const outstanding = (person: Participant) => ended && !person.summarySubmittedAt && person.employeeStatus === "ACTIVE" && ["REQUIRED", "COMPLETED"].includes(person.attendance);
   const people = data?.participants.filter(person => filter === "all" || filter === "failed" && Object.values(person.emails).some(cell => cell.state === "FAILED") || filter === "outstanding" && outstanding(person) || filter === "no-email" && !person.email) ?? [];
@@ -126,7 +137,10 @@ function TrainingEmailDetail({ id, onBack, showNotice }: { id: string; onBack: (
             const current = stops.find(stop => stop.current);
             return <Fragment key={person.employeeId}><article className="journey-row">
               <div className="journey-person"><strong>{person.name}</strong><small>{person.staffId} · {person.department}</small><small>{person.email || "No email address"}</small>
-                <span className={`journey-now ${current?.status ?? "complete"}`}>{current ? current.now : "Journey complete"}</span></div>
+                <span className={`journey-now ${current?.status ?? "complete"}`}>{person.attendance === "NOT_REQUIRED" ? "Removed by HR" : current ? current.now : "Journey complete"}</span>
+                {ended && (person.attendance === "NOT_REQUIRED"
+                  ? <button className="tracker-retry tracker-participant-action" disabled={busy} onClick={() => void setRemoved(person, false)}><Undo2 size={12} />Restore participant</button>
+                  : ["REQUIRED", "COMPLETED"].includes(person.attendance) && <button className="tracker-retry tracker-participant-action" disabled={busy} onClick={() => setConfirmRemove(person)}><UserMinus size={12} />Remove participant</button>)}</div>
               <ol className="journey-rail-grid journey-rail" style={{ ["--reached" as string]: lastReached(stops) }} aria-label={`Journey for ${person.name}`}>
                 {stops.map(stop => <li key={stop.key} className={`journey-stop ${stop.status}${stop.current ? " current" : ""}`} title={stop.error ?? undefined}>
                   <span className="journey-node" aria-hidden="true">{stop.status === "done" ? <Check size={12} strokeWidth={3} /> : stop.status === "failed" || stop.status === "late" ? "!" : null}</span>
@@ -146,6 +160,7 @@ function TrainingEmailDetail({ id, onBack, showNotice }: { id: string; onBack: (
         </div>
         {!people.length && <p className="tracker-empty">No participants match this filter.</p>}
         <div className="journey-legend"><span className="done"><i />Done</span><span className="current"><i />Up next</span><span className="waiting"><i />Scheduled</span><span className="late"><i />Failed or overdue</span><span className="skipped"><i />Not needed</span></div>
+        {confirmRemove && <div className="tracker-remove-confirm" role="alertdialog" aria-labelledby="remove-participant-title"><strong id="remove-participant-title">Remove {confirmRemove.name} from this training?</strong><p>Their evaluation reminders, HOD copy and 3-month review emails stop. Emails already sent stay in the history, and you can restore them later.</p><div className="toolbar-actions"><button className="button button-secondary" disabled={busy} onClick={() => setConfirmRemove(null)}>Keep participant</button><button className="button button-primary" disabled={busy} onClick={() => void setRemoved(confirmRemove, true)}>{busy ? "Removing…" : "Remove participant"}</button></div></div>}
         <p className="field-help tracker-empty">“Sent” means the mail server accepted the email; it does not confirm the email was opened. Evaluation reminders go out every three days at 9:00 am (weekends move to Monday) until the participant submits. From the 5th reminder the HOD and immediate superior are copied.</p>
       </section>
     </>}
@@ -176,7 +191,8 @@ function journeyFor(person: Participant, training: TrainingDetail, ended: boolea
   const required = ["REQUIRED", "COMPLETED"].includes(person.attendance);
   const e = person.emails;
   const day = { key: "DAY", label: "Attended" };
-  const attended: Stop = !required ? { ...day, status: "skipped", detail: "Not required", now: "" }
+  const excluded = person.attendance === "NOT_REQUIRED" ? "Removed by HR" : "Not required";
+  const attended: Stop = !required ? { ...day, status: "skipped", detail: excluded, now: "" }
     : person.checkedInAt ? { ...day, status: "done", detail: `Checked in ${short(person.checkedInAt)}`, now: "" }
     : person.attendance === "COMPLETED" ? { ...day, status: "done", detail: "Marked attended", now: "" }
     : ended ? { ...day, status: "late", detail: "No check-in", now: "No check-in recorded" }
@@ -186,7 +202,7 @@ function journeyFor(person: Participant, training: TrainingDetail, ended: boolea
   if (person.summarySubmittedAt && reminders.status === "waiting") Object.assign(reminders, { status: "done", detail: "Stopped after submission" });
   const evaluation = { key: "SUBMITTED", label: "Evaluation" };
   const submitted: Stop = person.summarySubmittedAt ? { ...evaluation, status: "done", detail: `Submitted ${short(person.summarySubmittedAt)}`, now: "" }
-    : !required ? { ...evaluation, status: "skipped", detail: "Not required", now: "" }
+    : !required ? { ...evaluation, status: "skipped", detail: excluded, now: "" }
     : overdue ? { ...evaluation, status: "late", detail: "Outstanding", now: "Evaluation outstanding" }
     : { ...evaluation, status: "waiting", detail: "Opens after training", now: "Evaluation opens after training" };
   const review = emailStop("SUPERIOR_REVIEW", "3-month review", e.SUPERIOR_REVIEW, "Waiting for 3-month review");
