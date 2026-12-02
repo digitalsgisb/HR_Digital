@@ -10,7 +10,7 @@ test("roster commit changes assignments only and rejects missing or non-Producti
     findUnique: async ({where}: any) => where.employeeId === "5000609" ? { id: "existing", department: {name:"Production"} } : where.employeeId === "5000610" ? {id:"other",department:{name:"Maintenance"}} : null,
     update: async (input: any) => { changes.push(input); return input; }
   } });
-  const server = createApp().listen(0, "127.0.0.1");
+  const server = createApp({ auth: false }).listen(0, "127.0.0.1");
   await new Promise<void>(resolve => server.once("listening", resolve));
   try {
     const address = server.address(); assert.ok(address && typeof address !== "string");

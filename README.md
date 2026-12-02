@@ -16,6 +16,17 @@ HR Digital is the internal HR operations platform for Sugihara Grand Industries 
 - Company-car usage tracking with per-vehicle QR access, before/after inspections, odometer-photo evidence, local OCR, mileage, utilisation, servicing, and trip tracking
 - Dedicated usage history for each company car, with drivers, journeys, odometer evidence, inspection checklists, and retained records for archived vehicles
 - System administration for platform preferences, feature controls, access, sessions, and server status
+- Username-and-password sign-in with three access levels (Admin, Staff, Viewer) and a Users page where admins add people, set or reset passwords, and turn accounts off
+
+## Users and sign-in
+
+Every page and `/api` route in the HR workspace needs a signed-in user. The public pages (`/fleet/`, `/training/…`, `/attendance/…`) don't.
+
+- **First sign-in:** when the database has no users, the sign-in screen asks for the first admin's name, username and password. That person then adds everyone else under **Users**.
+- **Access levels:** *Admin* can do everything, including Users and Settings. *Staff* can do all HR work but can't see Users or Settings. *Viewer* can look at everything but the server refuses any change.
+- **Passwords** are stored as salted scrypt hashes. Admins set a person's first password and can reset it; anyone can change their own from the menu under their name.
+- **Sessions** last 7 days from the browser's last use. Resetting a password or turning an account off signs that person out everywhere.
+- **Locked out:** 8 wrong passwords for the same username from the same address blocks that pair for 15 minutes.
 - Installable Progressive Web App (PWA) shell with offline access to previously loaded interface assets
 
 ## Technology
@@ -122,7 +133,7 @@ Create one published-application route using these values:
 
 Keep the tunnel and Docker Compose on the same AI PC. The service uses trusted proxy headers in production so the application can correctly recognise the original HTTPS request.
 
-Before making the route available to employees, require authentication in the tunnel access policy and restrict it to the appropriate HR/admin group. The current application interface does not yet provide a production identity provider, so it must not be published as an anonymous public application.
+Before making the route available to employees, require authentication in the tunnel access policy and restrict it to the appropriate HR/admin group. HR Digital now has its own username-and-password sign-in, but keep the tunnel policy as a second layer: until the first admin is created, whoever opens the site first can create that admin account. Sign in and create the admin right after the first deployment.
 
 After the route is active, verify both the private origin and public tunnel:
 

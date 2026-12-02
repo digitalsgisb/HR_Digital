@@ -16,7 +16,7 @@ import type { LucideIcon } from "lucide-react";
 import {
   Activity, ArrowRight, Bell, BookOpenCheck, CalendarCheck2, CalendarDays, CarFront, Check,
   CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, ClipboardCheck, Clock3, Download, FileSpreadsheet,
-  FileText, Fuel, Gauge, GraduationCap, LayoutDashboard, Library, LockKeyhole, MailCheck, MapPin, Menu,
+  FileText, Fuel, Gauge, GraduationCap, KeyRound, LayoutDashboard, LogOut, Library, LockKeyhole, MailCheck, MapPin, Menu,
   MessageSquareText, Pencil, Plus, QrCode, Route, Search, Send, ServerCog, Settings2, ShieldCheck, Trash2, Upload,
   UserCog, UserRound, UsersRound, Wrench, X
 } from "lucide-react";
@@ -44,6 +44,10 @@ import type { Department, Employee } from "./types";
 import { EmployeeForm } from "./EmployeeForm";
 import { ManageTraining } from "./ManageTraining";
 import { workflowRequest } from "./FleetAccess";
+import { AuthGate, signOutOtherBrowsers, useAuth } from "./auth";
+import { ChangePasswordDialog, UserManagement } from "./UserManagement";
+import { BottomNav, type BottomNavTab } from "./BottomNav";
+import { appRoleLabels } from "@hr-training/shared";
 import {
   employeeTrainingRows,
   vehicleTrips as fallbackVehicleTrips,
@@ -51,7 +55,7 @@ import {
 } from "./portal-data";
 
 type View = "overview" | "employees" | "training-overview" | "training-calendar" |
-  "training-planner" | "training-records" | "email-overview" | "email-tracker" | "email-automation" | "email-delivery" | "email-settings" | "notes-library" | "fleet" | "fleet-board" | "fleet-qr" | "fleet-status" | "fleet-registry" | "fleet-maintenance" | "department-hods" | "usage-history" | "administration";
+  "training-planner" | "training-records" | "email-overview" | "email-tracker" | "email-automation" | "email-delivery" | "email-settings" | "notes-library" | "fleet" | "fleet-board" | "fleet-qr" | "fleet-status" | "fleet-registry" | "fleet-maintenance" | "department-hods" | "usage-history" | "administration" | "users";
 
 const viewMeta: Record<View, { title: string }> = {
   overview: { title: "Dashboard" },
@@ -74,8 +78,12 @@ const viewMeta: Record<View, { title: string }> = {
   "fleet-status": { title: "Vehicle status" },
   "fleet-registry": { title: "Manage cars" },
   "usage-history": { title: "Trip history" },
-  administration: { title: "Settings" }
+  administration: { title: "Settings" },
+  users: { title: "Users" }
 };
+
+/** Pages only admins can open. */
+const adminViews: View[] = ["administration", "users"];
 
 const trainingNav: Array<{ id: View; label: string; icon: LucideIcon }> = [
   { id: "training-overview", label: "Training overview", icon: Activity },
@@ -109,6 +117,15 @@ const navSections: Array<{ label: string; home: View; items: Array<{ id: View }>
   { label: "Email", home: "email-overview", items: emailNav },
   { label: "Company cars", home: "fleet", items: fleetNav },
 ];
+
+/** Which bottom-bar tab a page belongs to. Pages with no tab of their own fall under "More". */
+const bottomTabFor = (view: View): BottomNavTab =>
+  view === "overview" ? "home"
+    : view === "employees" ? "employees"
+    : view === "email-tracker" || trainingNav.some(item => item.id === view) ? "training"
+    : fleetNav.some(item => item.id === view) ? "cars"
+    : "more";
+const bottomTabHome: Record<Exclude<BottomNavTab, "more">, View> = { home: "overview", employees: "employees", training: "training-overview", cars: "fleet" };
 
 /** Ancestors of a page, root first. The current page itself is the heading, not a crumb. */
 const breadcrumbFor = (view: View): Array<{ label: string; view: View }> => {
@@ -187,10 +204,12 @@ function App() {
     window.location.replace(target.toString());
     return null;
   }
-  return <AdminApp />;
+  return <AuthGate><AdminApp /></AuthGate>;
 }
 
 function AdminApp() {
+  const { user } = useAuth();
+  const isAdmin = user.role === "HR_ADMIN";
   const initialVehicleId = new URLSearchParams(window.location.search).get("vehicle") ?? undefined;
   const [activeView, setActiveView] = useState<View>(initialVehicleId ? "fleet" : new URLSearchParams(window.location.search).get("view") === "fleet-board" ? "fleet-board" : "overview");
   const [emailOpen,setEmailOpen]=useState(false);
@@ -227,6 +246,7 @@ function AdminApp() {
   }, [notice]);
 
   const navigate = (view: View) => {
+    if (adminViews.includes(view) && !isAdmin) return;
     setActiveView(view);
     setMobileNavOpen(false);
     if (view.startsWith("training")) setTrainingOpen(true);
@@ -264,7 +284,7 @@ function AdminApp() {
 
   return (
     <div className="app-shell">
-      <Sidebar emailOpen={emailOpen} onEmailToggle={()=>setEmailOpen(open=>!open)} activeView={activeView} trainingOpen={trainingOpen} fleetOpen={fleetOpen} mobileOpen={mobileNavOpen}
+      <Sidebar isAdmin={isAdmin} emailOpen={emailOpen} onEmailToggle={()=>setEmailOpen(open=>!open)} activeView={activeView} trainingOpen={trainingOpen} fleetOpen={fleetOpen} mobileOpen={mobileNavOpen}
         onTrainingToggle={() => setTrainingOpen((open) => !open)} onFleetToggle={() => setFleetOpen((open) => !open)} onNavigate={navigate} onClose={() => setMobileNavOpen(false)} />
       <main className="workspace" ref={workspaceRef}>
         <Topbar meta={viewMeta[activeView]} crumbs={breadcrumbFor(activeView)} onNavigate={navigate} onMenu={() => setMobileNavOpen(true)}
@@ -294,16 +314,19 @@ function AdminApp() {
           {activeView === "fleet-status" && <FleetTracker key="status" mode="status" showNotice={setNotice} onOpenRegistry={() => navigate("fleet-registry")} onOpenHistory={openHistory} />}
           {activeView === "fleet-registry" && <VehicleRegistryPage showNotice={setNotice} onOpenHistory={openHistory} />}
           {activeView === "usage-history" && <UsageHistory initialVehicleId={historyVehicleId} />}
-          {activeView === "administration" && <Administration showNotice={setNotice} />}
+          {activeView === "administration" && isAdmin && <Administration showNotice={setNotice} onManageUsers={() => navigate("users")} />}
+          {activeView === "users" && isAdmin && <UserManagement showNotice={setNotice} />}
         </div>
       </main>
+      <BottomNav active={bottomTabFor(activeView)} onSelect={tab => navigate(bottomTabHome[tab])} onMore={() => setMobileNavOpen(true)}
+        moreOpen={mobileNavOpen} scrollRef={workspaceRef} resetKey={activeView} />
       <Toast notice={notice} onDismiss={() => setNoticeState(null)} />
     </div>
   );
 }
 
-function Sidebar({ emailOpen,onEmailToggle,activeView, trainingOpen, fleetOpen, mobileOpen, onTrainingToggle, onFleetToggle, onNavigate, onClose }: {
-  emailOpen:boolean;onEmailToggle:()=>void; activeView: View; trainingOpen: boolean; fleetOpen: boolean; mobileOpen: boolean; onTrainingToggle: () => void; onFleetToggle: () => void;
+function Sidebar({ isAdmin, emailOpen,onEmailToggle,activeView, trainingOpen, fleetOpen, mobileOpen, onTrainingToggle, onFleetToggle, onNavigate, onClose }: {
+  isAdmin: boolean; emailOpen:boolean;onEmailToggle:()=>void; activeView: View; trainingOpen: boolean; fleetOpen: boolean; mobileOpen: boolean; onTrainingToggle: () => void; onFleetToggle: () => void;
   onNavigate: (view: View) => void; onClose: () => void;
 }) {
   const inTraining = trainingNav.some((item) => item.id === activeView);
@@ -341,7 +364,8 @@ function Sidebar({ emailOpen,onEmailToggle,activeView, trainingOpen, fleetOpen, 
             <item.icon size={15} /><span>{item.label}</span></button>)}
           </div>
         </div>
-        <NavButton icon={Settings2} label="Settings" active={activeView === "administration"} onClick={() => onNavigate("administration")} />
+        {isAdmin && <NavButton icon={KeyRound} label="Users" active={activeView === "users"} onClick={() => onNavigate("users")} />}
+        {isAdmin && <NavButton icon={Settings2} label="Settings" active={activeView === "administration"} onClick={() => onNavigate("administration")} />}
       </nav>
       <div className="sidebar-footer">
         <span className="copyright">© Digital Transformation Unit</span>
@@ -384,10 +408,43 @@ function Topbar({ meta, crumbs, onNavigate, onMenu, onSettings, showNotice }: {
     showNotice(delivered ? "Test notification sent." : "The browser could not display the test notification.");
   };
 
-  return <header className="topbar"><div className="topbar-title"><button className="mobile-menu" onClick={onMenu} aria-label="Open navigation"><Menu size={20} /></button><div className="topbar-heading">{crumbs.length > 0 && <nav className="breadcrumb" aria-label="Breadcrumb"><ol>{crumbs.map((crumb) => <li key={crumb.view}><button type="button" onClick={() => onNavigate(crumb.view)}>{crumb.label}</button><ChevronRight size={13} aria-hidden="true" /></li>)}</ol></nav>}<h1 key={meta.title}>{meta.title}</h1></div></div><div className="topbar-actions"><SyncIndicator /><span className="today-label">{new Intl.DateTimeFormat("en-MY", { timeZone: "Asia/Kuala_Lumpur", weekday: "short", day: "numeric", month: "short", year: "numeric" }).format(new Date())}</span><div className="topbar-notifications"><button className={`topbar-icon ${notificationsOpen ? "active" : ""}`} onClick={() => { setPermission(getNotificationPermission()); setNotificationsOpen((open) => !open); }} aria-label="Notifications" aria-expanded={notificationsOpen}><Bell size={18} /></button>{notificationsOpen && <section className="notification-panel" role="dialog" aria-label="Notification centre"><header><div><strong>Notifications</strong><span>{permission === "granted" ? "Device alerts active" : "Device alerts need permission"}</span></div><button onClick={() => setNotificationsOpen(false)} aria-label="Close notifications"><X size={16} /></button></header><div className={`notification-permission ${permission}`}><Bell size={17} /><div><strong>{permission === "granted" ? "PC & PWA notifications are on" : permission === "denied" ? "Notifications are blocked" : permission === "unsupported" ? "Notifications unavailable" : "Enable alerts on this device"}</strong><span>{permission === "granted" ? "Alerts can appear even when HR Digital is installed as an app." : permission === "denied" ? "Open this site's browser settings and change Notifications to Allow." : permission === "unsupported" ? "Use a current version of Chrome, Edge or another compatible browser." : "Allow training, employee and vehicle reminders to appear on your PC."}</span></div>{permission === "granted" ? <button onClick={sendTestNotification}>Test</button> : permission === "default" ? <button onClick={enableNotifications}>Enable</button> : null}</div><div className="notification-feed">{notificationFeed.map((item, index) => <article key={item.title}><span className={index === 0 ? "unread" : ""}><Bell size={15} /></span><div><strong>{item.title}</strong><p>{item.detail}</p></div><time>{item.time}</time></article>)}</div></section>}</div><button className="topbar-icon" onClick={onSettings} aria-label="Settings"><Settings2 size={18} /></button><div className="user-chip"><span>SA</span><div><strong>System Admin</strong><small>HR operations</small></div></div></div></header>;
+  return <header className="topbar"><div className="topbar-title"><button className="mobile-menu" onClick={onMenu} aria-label="Open navigation"><Menu size={20} /></button><div className="topbar-heading">{crumbs.length > 0 && <nav className="breadcrumb" aria-label="Breadcrumb"><ol>{crumbs.map((crumb) => <li key={crumb.view}><button type="button" onClick={() => onNavigate(crumb.view)}>{crumb.label}</button><ChevronRight size={13} aria-hidden="true" /></li>)}</ol></nav>}<h1 key={meta.title}>{meta.title}</h1></div></div><div className="topbar-actions"><SyncIndicator /><span className="today-label">{new Intl.DateTimeFormat("en-MY", { timeZone: "Asia/Kuala_Lumpur", weekday: "short", day: "numeric", month: "short", year: "numeric" }).format(new Date())}</span><div className="topbar-notifications"><button className={`topbar-icon ${notificationsOpen ? "active" : ""}`} onClick={() => { setPermission(getNotificationPermission()); setNotificationsOpen((open) => !open); }} aria-label="Notifications" aria-expanded={notificationsOpen}><Bell size={18} /></button>{notificationsOpen && <section className="notification-panel" role="dialog" aria-label="Notification centre"><header><div><strong>Notifications</strong><span>{permission === "granted" ? "Device alerts active" : "Device alerts need permission"}</span></div><button onClick={() => setNotificationsOpen(false)} aria-label="Close notifications"><X size={16} /></button></header><div className={`notification-permission ${permission}`}><Bell size={17} /><div><strong>{permission === "granted" ? "PC & PWA notifications are on" : permission === "denied" ? "Notifications are blocked" : permission === "unsupported" ? "Notifications unavailable" : "Enable alerts on this device"}</strong><span>{permission === "granted" ? "Alerts can appear even when HR Digital is installed as an app." : permission === "denied" ? "Open this site's browser settings and change Notifications to Allow." : permission === "unsupported" ? "Use a current version of Chrome, Edge or another compatible browser." : "Allow training, employee and vehicle reminders to appear on your PC."}</span></div>{permission === "granted" ? <button onClick={sendTestNotification}>Test</button> : permission === "default" ? <button onClick={enableNotifications}>Enable</button> : null}</div><div className="notification-feed">{notificationFeed.map((item, index) => <article key={item.title}><span className={index === 0 ? "unread" : ""}><Bell size={15} /></span><div><strong>{item.title}</strong><p>{item.detail}</p></div><time>{item.time}</time></article>)}</div></section>}</div><AccountMenu onSettings={onSettings} showNotice={showNotice} /></div></header>;
 }
 
-function Administration({ showNotice }: { showNotice: ShowNotice }) {
+function AccountMenu({ onSettings, showNotice }: { onSettings: () => void; showNotice: ShowNotice }) {
+  const { user, signOut } = useAuth();
+  const [open, setOpen] = useState(false);
+  const [changing, setChanging] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (event: MouseEvent | KeyboardEvent) => {
+      if (event instanceof KeyboardEvent ? event.key === "Escape" : !menuRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", close); document.addEventListener("keydown", close);
+    return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", close); };
+  }, [open]);
+  const initials = user.displayName.split(/\s+/).filter(Boolean).map(part => part[0]).slice(0, 2).join("").toUpperCase();
+  const isAdmin = user.role === "HR_ADMIN";
+  return <>
+    {isAdmin && <button className="topbar-icon" onClick={onSettings} aria-label="Settings"><Settings2 size={18} /></button>}
+    <div className="account-menu" ref={menuRef}>
+      <button type="button" className="user-chip" onClick={() => setOpen(value => !value)} aria-haspopup="menu" aria-expanded={open}>
+        <span>{initials}</span><div><strong>{user.displayName}</strong><small>{appRoleLabels[user.role]}{user.role === "VIEWER" ? " · view only" : ""}</small></div><ChevronDown size={15} />
+      </button>
+      {open && <div className="account-popover" role="menu">
+        <header><strong>{user.displayName}</strong><span>{user.username} · {appRoleLabels[user.role]}</span></header>
+        <button role="menuitem" onClick={() => { setOpen(false); setChanging(true); }}><KeyRound size={16} />Change password</button>
+        <button role="menuitem" onClick={() => { setOpen(false); signOutOtherBrowsers().then(result => showNotice(result.message), error => showNotice(errorText(error, "Could not sign out other browsers."), "error")); }}><LockKeyhole size={16} />Sign out other browsers</button>
+        <button role="menuitem" className="danger" onClick={() => { setOpen(false); void signOut(); }}><LogOut size={16} />Sign out</button>
+      </div>}
+    </div>
+    {changing && <ChangePasswordDialog onClose={() => setChanging(false)} showNotice={showNotice} />}
+  </>;
+}
+
+function Administration({ showNotice, onManageUsers }: { showNotice: ShowNotice; onManageUsers: () => void }) {
+  const { user } = useAuth();
   const [settings, setSettings] = useState<AdminSettings>(loadAdminSettings);
   const update = <K extends keyof AdminSettings>(key: K, value: AdminSettings[K]) =>
     setSettings((current) => ({ ...current, [key]: value }));
@@ -412,9 +469,10 @@ function Administration({ showNotice }: { showNotice: ShowNotice }) {
         <SettingToggle icon={ShieldCheck} title="Administration audit log" detail="Record sensitive configuration and access changes." checked={settings.auditEnabled} onChange={(value) => update("auditEnabled", value)} />
       </section>
       <section className="card admin-panel"><SectionHeader title="Access & sessions" />
-        <div className="admin-status-row"><span><UserCog size={18} /></span><div><strong>System Admin</strong><small>Full platform administration</small></div></div>
-        <div className="admin-status-row"><span><LockKeyhole size={18} /></span><div><strong>Session policy</strong><small>Never expires. Only an administrator can end it.</small></div></div>
-        <button type="button" className="button button-secondary" onClick={() => showNotice("All other administrator sessions have been terminated.")}>Terminate other sessions</button>
+        <div className="admin-status-row"><span><UserCog size={18} /></span><div><strong>{user.displayName}</strong><small>Signed in as {user.username} · {appRoleLabels[user.role]}</small></div></div>
+        <div className="admin-status-row"><span><LockKeyhole size={18} /></span><div><strong>Session policy</strong><small>Each browser stays signed in for 7 days after it was last used.</small></div></div>
+        <div className="admin-access-actions"><button type="button" className="button button-primary" onClick={onManageUsers}><KeyRound size={16} />Manage users</button>
+        <button type="button" className="button button-secondary" onClick={() => { signOutOtherBrowsers().then(result => showNotice(result.message), error => showNotice(errorText(error, "Could not sign out other browsers."), "error")); }}>Sign out my other browsers</button></div>
       </section>
       <section className="card admin-panel"><SectionHeader title="AI PC server" />
         <div className="server-health"><span><ServerCog size={25} /></span><div><strong>Production server online</strong><small>Application, database and background services are healthy.</small></div></div>

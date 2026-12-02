@@ -21,7 +21,7 @@ test("superior review gates three-month stage, retains drafts, validates dates a
  (prisma.trainingCompletion as any).findUnique=async({where}:any)=>where.reviewToken===row.reviewToken?row:null;
  (prisma.trainingCompletion as any).updateMany=async({data}:any)=>{Object.assign(row,data);return {count:1};};
  t.after(()=>{prisma.trainingCompletion.findUnique=originalFind;prisma.trainingCompletion.updateMany=originalUpdate;});
- const server=createApp().listen(0,"127.0.0.1");await new Promise<void>(r=>server.once("listening",r));t.after(()=>new Promise<void>(r=>server.close(()=>r())));const address=server.address();assert.ok(address&&typeof address!=="string");
+ const server=createApp({ auth: false }).listen(0,"127.0.0.1");await new Promise<void>(r=>server.once("listening",r));t.after(()=>new Promise<void>(r=>server.close(()=>r())));const address=server.address();assert.ok(address&&typeof address!=="string");
  const url=`http://127.0.0.1:${address.port}/training/review/${row.reviewToken}`;
  const save=(data:any)=>fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});
  const page=await(await fetch(url)).text();assert.match(page,/Three-month review/);assert.match(page,/<details class="eval-section eval-a" open>/);

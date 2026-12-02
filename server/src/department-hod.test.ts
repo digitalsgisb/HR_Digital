@@ -23,7 +23,7 @@ test("HR assigns one employee across departments, changes or clears assignments 
  replace(prisma.department,"findMany",async()=>departments.map(withHod));
  replace(prisma.department,"update",async({where,data}:any)=>{const row=departments.find(row=>row.id===where.id);Object.assign(row,data);return withHod(row);});
  replace(prisma.employee,"findUnique",async({where}:any)=>people.find(row=>row.id===where.id)||null);
- const server=createApp().listen(0,"127.0.0.1");await new Promise<void>(r=>server.once("listening",r));t.after(()=>new Promise<void>(r=>server.close(()=>r())));
+ const server=createApp({ auth: false }).listen(0,"127.0.0.1");await new Promise<void>(r=>server.once("listening",r));t.after(()=>new Promise<void>(r=>server.close(()=>r())));
  const address=server.address();assert.ok(address&&typeof address!=="string");const root=`http://127.0.0.1:${address.port}/api/departments`;
  const save=(department:string,id:string|null)=>fetch(`${root}/${department}/hod`,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({hodEmployeeId:id})});
  assert.equal((await save("dept-a","hod")).status,200);assert.equal((await save("dept-b","hod")).status,200);assert.ok(departments.every(row=>row.hodEmployeeId==="hod"));assert.equal(departments[0].hodEmail,null);

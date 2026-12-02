@@ -68,7 +68,7 @@ test("tracker routes return per-participant email status and only retry failed e
   (prisma.trainingEmailEvent as any).findMany = async () => events;
   (prisma.trainingEmailJob as any).updateMany = async ({ where }: any) => { retryWhere ??= where; return { count: where.id === "emp-1-FOLLOW_UP" ? 1 : 0 }; };
   t.after(() => { Object.assign(prisma.trainingSession, { findMany: originals.findMany, findFirst: originals.findFirst }); Object.assign(prisma.trainingEmailEvent, { groupBy: originals.groupBy, findMany: originals.events }); prisma.trainingEmailJob.updateMany = originals.retry; });
-  const server = createApp().listen(0, "127.0.0.1"); await new Promise<void>(resolve => server.once("listening", resolve));
+  const server = createApp({ auth: false }).listen(0, "127.0.0.1"); await new Promise<void>(resolve => server.once("listening", resolve));
   t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
   const address = server.address(); assert.ok(address && typeof address !== "string"); const base = `http://127.0.0.1:${address.port}/api/training-email`;
 

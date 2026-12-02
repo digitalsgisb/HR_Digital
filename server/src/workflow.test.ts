@@ -23,7 +23,7 @@ test("HR can remove current and past usage without losing evidence, mileage or n
     replace(prisma, "$transaction", async (run: any) => run(tx));
     replace(prisma.vehicle, "count", async () => 1);
     replace(prisma.vehicleTrip, "findMany", async ({ where }: any) => { assert.equal(where.archivedAt, null); return filter(where); });
-    const server = createApp().listen(0, "127.0.0.1"); await new Promise<void>(resolve => server.once("listening", resolve));
+    const server = createApp({ auth: false }).listen(0, "127.0.0.1"); await new Promise<void>(resolve => server.once("listening", resolve));
     t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
     const address = server.address(); assert.ok(address && typeof address !== "string");
     const url = `http://127.0.0.1:${address.port}/api/vehicle-trips`;
@@ -55,7 +55,7 @@ test("employee ID lookup returns only the active employee's name and canonical I
         if (where.employeeId.equals === "NO-NAME") return { employeeId: "NO-NAME", name: null };
         return null;
     }) as any;
-    const server = createApp().listen(0, "127.0.0.1");
+    const server = createApp({ auth: false }).listen(0, "127.0.0.1");
     await new Promise<void>(resolve => server.once("listening", resolve));
     t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
     const address = server.address();
@@ -98,7 +98,7 @@ test("maintenance retains its invoice, updates service targets and cannot releas
  const restore:Array<()=>void>=[];const replace=(target:any,key:string,handler:any)=>{const old=target[key];target[key]=handler;restore.push(()=>target[key]=old);};t.after(()=>restore.reverse().forEach(f=>f()));
  const car:any={id:"car",archivedAt:null,status:"OUT_OF_SERVICE",mileage:500,serviceAt:500,serviceDueDate:null};const rows:any[]=[];let occupied=false;
  const tx:any={$queryRaw:async()=>[],vehicle:{findUniqueOrThrow:async()=>car,update:async({data}:any)=>Object.assign(car,data)},vehicleTrip:{findFirst:async()=>occupied?{id:"active"}:null},vehicleMaintenance:{create:async({data}:any)=>{const row={id:"service",...data};rows.push(row);return row;}}};replace(prisma,"$transaction",async(fn:any)=>fn(tx));replace(prisma.vehicleMaintenance,"findMany",async()=>rows);
- const server=createApp().listen(0,"127.0.0.1");await new Promise<void>(r=>server.once("listening",r));t.after(()=>new Promise<void>(r=>server.close(()=>r())));const address=server.address();assert.ok(address&&typeof address!=="string");const url=`http://127.0.0.1:${address.port}/api/vehicles/car/maintenance`;
+ const server=createApp({ auth: false }).listen(0,"127.0.0.1");await new Promise<void>(r=>server.once("listening",r));t.after(()=>new Promise<void>(r=>server.close(()=>r())));const address=server.address();assert.ok(address&&typeof address!=="string");const url=`http://127.0.0.1:${address.port}/api/vehicles/car/maintenance`;
  const body={type:"Scheduled service",servicedAt:"2020-01-01T04:00:00Z",odometer:510,workshop:"Test workshop",workCompleted:"Changed engine oil",cost:250.50,attachment:{name:"invoice.pdf",data:"data:application/pdf;base64,eA=="},nextServiceAt:10500,nextServiceDate:"2099-01-01T04:00:00Z",releaseVehicle:true};const save=()=>fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
  occupied=true;assert.equal((await save()).status,409);assert.equal(rows.length,0);occupied=false;assert.equal((await save()).status,201);assert.equal(car.status,"AVAILABLE");assert.equal(car.mileage,510);assert.equal(car.serviceAt,10500);assert.equal(car.serviceDueDate.toISOString(),body.nextServiceDate.replace("Z",".000Z"));const result=await(await fetch(url)).json() as any[];assert.equal(result[0].attachment.name,"invoice.pdf");assert.equal(result[0].cost,250.5);
 });
@@ -113,7 +113,7 @@ test("summary pages retain drafts, submit once, cancel reminders and queue HOD d
     const tx: any = { trainingCompletion: { updateMany: async ({ data }: any) => { if (row.summarySubmittedAt)
                 return { count: 0 }; Object.assign(row, data); return { count: 1 }; } }, trainingEmailJob: { updateMany: async () => { jobs.forEach(j => j.status = "CANCELLED"); return { count: 2 }; }, upsert: async () => { hodCreates++; } } };
     replace(prisma, "$transaction", async (fn: any) => fn(tx));
-    const server = createApp().listen(0, "127.0.0.1");
+    const server = createApp({ auth: false }).listen(0, "127.0.0.1");
     await new Promise<void>(r => server.once("listening", r));
     t.after(() => new Promise<void>(r => server.close(() => r())));
     const address = server.address();
@@ -157,7 +157,7 @@ test("one car reservation excludes competing employees and requires evidence bef
                 return { count: 0 }; car.status = "IN_USE"; return { count: 1 }; }, findUniqueOrThrow: async () => car, update: async ({ data }: any) => Object.assign(car, data) }, vehicleTrip: { findMany: async () => [], findFirst: async ({ where }: any) => trip && trip.driverEmployeeId === where.driverEmployeeId ? trip : null, create: async ({ data }: any) => (trip = { id: "trip", ...data, vehicle: car }), findUniqueOrThrow: async () => trip, updateMany: async ({ where, data }: any) => { if (where.status !== trip.status)
                 return { count: 0 }; Object.assign(trip, data); return { count: 1 }; } } };
     replace(prisma, "$transaction", async (fn: any) => fn(tx));
-    const server = createApp().listen(0, "127.0.0.1");
+    const server = createApp({ auth: false }).listen(0, "127.0.0.1");
     await new Promise<void>(r => server.once("listening", r));
     t.after(() => new Promise<void>(r => server.close(() => r())));
     const address = server.address();

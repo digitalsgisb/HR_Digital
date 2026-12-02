@@ -282,3 +282,158 @@ body { background: var(--canvas); color: var(--ink); -webkit-font-smoothing: ant
 .breadcrumb svg { flex: 0 0 auto; }
 .topbar-heading h1 { animation: dsSlide var(--dur-state) var(--ease) both; }
 @media (max-width: 760px) { .breadcrumb li:first-child { display: none; } }
+
+/* ---- Sign-in, account menu and user management ---------------------------------------- */
+.auth-screen { display: grid; min-height: 100vh; min-height: 100dvh; place-items: center; align-content: center; gap: 18px; padding: 24px 16px; background: radial-gradient(circle at 20% 0%, #2b2c30 0%, #0c0d0e 55%); }
+.auth-loading { color: rgba(255,255,255,.7); font-size: var(--fs-md); }
+.auth-card { display: grid; gap: 15px; width: min(420px, 100%); padding: 28px; border: 1px solid rgba(255,255,255,.12); border-radius: var(--r-xl); background: var(--panel); box-shadow: 0 30px 80px rgba(0,0,0,.45); animation: fleetDialogIn .32s var(--ease) both; }
+.auth-brand { display: flex; align-items: center; gap: 12px; margin: -28px -28px 4px; padding: 18px 22px; border-radius: var(--r-xl) var(--r-xl) 0 0; color: #fff; background: linear-gradient(120deg, #0c0d0e, #242528); }
+.auth-brand img { width: 46px; height: 46px; object-fit: contain; }
+.auth-brand strong, .auth-brand span { display: block; }
+.auth-brand strong { font-size: var(--fs-xl); letter-spacing: -.03em; }
+.auth-brand span { margin-top: 2px; color: rgba(255,255,255,.65); font-size: var(--fs-sm); }
+.auth-card header h1 { margin: 0; font-size: 26px; letter-spacing: -.04em; }
+.auth-card header p { margin: 6px 0 0; color: var(--muted); font-size: var(--fs-base); line-height: 1.5; }
+.auth-kicker { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 8px; padding: 4px 9px; border-radius: var(--r-pill); color: var(--warning); background: var(--warning-soft); font-size: var(--fs-xs); font-weight: 850; letter-spacing: .06em; text-transform: uppercase; }
+.auth-notice { margin: 0; padding: 10px 12px; border-radius: var(--r-sm); color: var(--info); background: var(--info-soft); font-size: var(--fs-sm); font-weight: 700; }
+.auth-help { margin: 0; color: var(--subtle); font-size: var(--fs-sm); text-align: center; }
+.auth-card .button.full { min-height: 46px; }
+.auth-footer { color: rgba(255,255,255,.45); font-size: var(--fs-sm); }
+
+.password-input { position: relative; }
+.password-input input { width: 100%; padding-right: 44px !important; }
+.password-input button { position: absolute; top: 50%; right: 6px; display: grid; place-items: center; width: 34px; height: 34px; border: 0; border-radius: var(--r-sm); color: var(--muted); background: transparent; transform: translateY(-50%); }
+.password-input button:hover { color: var(--ink); background: var(--soft); }
+
+.account-menu { position: relative; }
+button.user-chip { border: 0; padding: 4px 8px 4px 4px; border-radius: var(--r-md); color: inherit; background: transparent; text-align: left; cursor: pointer; transition: background .18s var(--ease); }
+button.user-chip:hover, button.user-chip[aria-expanded="true"] { background: rgba(0,0,0,.05); }
+button.user-chip > svg { color: var(--subtle); }
+.account-popover { position: absolute; top: calc(100% + 8px); right: 0; z-index: 90; display: grid; width: 250px; padding: 6px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--panel); box-shadow: 0 18px 50px rgba(0,0,0,.16); animation: fleetDialogIn .18s var(--ease) both; }
+.account-popover header { padding: 9px 10px 11px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
+.account-popover header strong, .account-popover header span { display: block; }
+.account-popover header strong { font-size: var(--fs-md); }
+.account-popover header span { margin-top: 3px; color: var(--muted); font-size: var(--fs-sm); }
+.account-popover button { display: flex; align-items: center; gap: 9px; min-height: 38px; padding: 0 10px; border: 0; border-radius: var(--r-sm); color: var(--ink-2); background: transparent; font-size: var(--fs-base); font-weight: 700; text-align: left; }
+.account-popover button:hover { background: var(--soft); }
+.account-popover button.danger { color: var(--danger); }
+.admin-access-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+
+.role-summary { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 12px; }
+.role-summary .card { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 6px 12px; padding: 16px 18px; }
+.role-summary strong { grid-row: 1 / 3; grid-column: 2; font-size: var(--fs-3xl); letter-spacing: -.04em; }
+.role-summary small { color: var(--muted); font-size: var(--fs-sm); }
+.role-badge { display: inline-flex; align-items: center; justify-self: start; min-height: 23px; padding: 0 9px; border-radius: var(--r-pill); font-size: var(--fs-xs); font-weight: 850; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; }
+.role-badge.hr_admin { color: #fff; background: var(--ink); }
+.role-badge.hr_staff { color: var(--info); background: var(--info-soft); }
+.role-badge.viewer { color: var(--ink-2); background: #eeeae8; }
+.users-card { padding: 0; overflow: hidden; }
+.users-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 18px; }
+.users-toolbar > span { color: var(--muted); font-size: var(--fs-sm); }
+.users-search input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; font: inherit; font-size: var(--fs-base); }
+.users-card .form-error { margin: 0 18px 14px; }
+.users-card .form-error button { margin-left: auto; border: 0; color: inherit; background: transparent; font-weight: 850; text-decoration: underline; }
+.users-card .training-empty { padding: 30px 18px; }
+.users-table { min-width: 760px; }
+.users-table tr.is-off td { color: var(--subtle); }
+.users-table tr.is-off .user-cell > span { opacity: .45; }
+.user-cell { display: flex; align-items: center; gap: 11px; }
+.user-cell > span { display: grid; place-items: center; flex: 0 0 auto; width: 36px; height: 36px; border-radius: var(--r-md); color: #fff; background: #222326; font-size: var(--fs-sm); font-weight: 800; }
+.user-cell strong, .user-cell small { display: block; }
+.user-cell strong { color: var(--ink); font-size: var(--fs-md); }
+.user-cell strong em { margin-left: 7px; padding: 2px 7px; border-radius: var(--r-pill); color: var(--success); background: var(--success-soft); font-size: var(--fs-xs); font-style: normal; font-weight: 850; vertical-align: 1px; }
+.user-cell small { margin-top: 3px; color: var(--muted); font-size: var(--fs-sm); }
+.muted-cell { color: var(--muted) !important; white-space: nowrap; }
+.row-actions { display: flex; justify-content: flex-end; gap: 6px; }
+.row-actions .button { min-height: 33px; padding: 0 10px; font-size: var(--fs-sm); }
+
+.user-dialog { width: min(620px, 100%); }
+.user-form .field > span .optional { margin-left: 4px; color: var(--subtle); font-style: normal; font-weight: 600; }
+.user-form .field-help { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.5; }
+.user-form .field-help.span-2 { grid-column: 1 / -1; }
+.role-picker { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 8px; margin: 0; padding: 0; border: 0; }
+.role-picker legend { margin-bottom: 7px; padding: 0; color: #5d5553; font-size: var(--fs-sm); font-weight: 800; }
+.role-picker label { position: relative; display: grid; gap: 4px; padding: 12px; border: 1px solid var(--line); border-radius: var(--r-md); cursor: pointer; transition: border-color .18s var(--ease), background .18s var(--ease); }
+.role-picker label:hover { border-color: var(--line-strong); }
+.role-picker label.selected { border-color: var(--ink); background: var(--soft); box-shadow: inset 0 0 0 1px var(--ink); }
+.role-picker input { position: absolute; opacity: 0; pointer-events: none; }
+.role-picker label:has(input:focus-visible) { outline: 2px solid var(--info); outline-offset: 2px; }
+.role-picker strong { font-size: var(--fs-md); }
+.role-picker small { color: var(--muted); font-size: var(--fs-xs); line-height: 1.4; }
+.user-active-toggle { padding: 9px 0 0; border-top: 1px solid var(--line); border-bottom: 0; }
+.delete-confirm { display: grid; gap: 12px; padding: 14px; border: 1px solid #f3c7c3; border-radius: var(--r-md); background: var(--danger-soft); }
+.delete-confirm p { margin: 0; color: var(--ink-2); font-size: var(--fs-base); line-height: 1.5; }
+.delete-confirm > div { display: flex; justify-content: flex-end; gap: 8px; }
+
+@media (max-width: 760px) {
+  .role-summary, .role-picker { grid-template-columns: 1fr; }
+  .users-toolbar { flex-direction: column; align-items: stretch; }
+  .auth-card { padding: 22px; }
+  .auth-brand { margin: -22px -22px 4px; }
+  button.user-chip > svg { display: none; }
+}
+
+/* ---- Bottom navigation (phones and tablets, where the sidebar is a drawer) ------------- */
+.bottom-nav { display: none; }
+@media (max-width: 1050px) {
+  .bottom-nav {
+    --bar-pad: 5px;
+    --tab-h: 54px;   /* tab height; 46px when compact */
+    --glass: rgba(255,255,255,.86);
+    position: fixed; left: 50%; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 18;
+    display: flex; align-items: center; gap: 10px; max-width: calc(100vw - 24px);
+    transform: translateX(-50%);
+  }
+  .bottom-nav-tabs, .bottom-nav-more {
+    border: 1px solid rgba(23,24,26,.08); background: var(--glass);
+    backdrop-filter: blur(18px) saturate(1.6); -webkit-backdrop-filter: blur(18px) saturate(1.6);
+    box-shadow: 0 10px 30px rgba(0,0,0,.12), 0 1px 3px rgba(0,0,0,.08);
+  }
+  .bottom-nav-tabs { position: relative; display: flex; gap: 2px; padding: var(--bar-pad); border-radius: 999px; }
+
+  /* The highlight measures the selected tab and glides there. */
+  .bottom-nav-pill {
+    position: absolute; top: var(--bar-pad); bottom: var(--bar-pad); left: 0;
+    border-radius: 999px; background: #efedeb; box-shadow: inset 0 0 0 2px rgba(23,24,26,.14), 0 1px 2px rgba(0,0,0,.06);
+    transition: transform 420ms cubic-bezier(.3, 1.25, .4, 1), width 420ms cubic-bezier(.3, 1.25, .4, 1), opacity var(--dur-state) var(--ease);
+  }
+  .bottom-nav-pill.is-resting { opacity: 0; }
+
+  .bottom-nav button {
+    position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+    min-width: 64px; height: var(--tab-h); padding: 0 10px; border: 0; border-radius: 999px;
+    color: #77706d; background: transparent; font-size: var(--fs-xs); font-weight: 800; letter-spacing: .01em;
+    -webkit-tap-highlight-color: transparent;
+    transition: color var(--dur-state) var(--ease), min-width var(--dur-enter) var(--ease), width var(--dur-enter) var(--ease),
+      height var(--dur-enter) var(--ease), padding var(--dur-enter) var(--ease), gap var(--dur-enter) var(--ease), transform var(--dur-press) var(--ease);
+  }
+  .bottom-nav button:active { transform: scale(.93); }
+  .bottom-nav button.active { color: var(--ink); }
+  .bottom-nav button:focus-visible { outline: 2px solid var(--info); outline-offset: 2px; }
+  .bottom-nav button svg { flex: 0 0 auto; }
+  .bottom-nav button span { max-width: 80px; max-height: 14px; overflow: hidden; white-space: nowrap; line-height: 14px;
+    transition: max-width var(--dur-enter) var(--ease), max-height var(--dur-enter) var(--ease), opacity var(--dur-state) var(--ease); }
+
+  /* "More" sits apart as its own round button and opens the full sidebar. */
+  /* A circle exactly as tall as the tab pill (tab + padding + border), in both sizes. */
+  .bottom-nav .bottom-nav-more { --circle: calc(var(--tab-h) + 2 * var(--bar-pad) + 2px); min-width: 0; width: var(--circle); height: var(--circle); padding: 0; border-radius: 999px; }
+  .bottom-nav .bottom-nav-more.active { color: var(--ink); background: #efedeb; box-shadow: inset 0 0 0 2px rgba(23,24,26,.14), 0 10px 30px rgba(0,0,0,.12); }
+
+  /* Compact while scrolling down: labels fold away, leaving a small icon pill. It stays on screen. */
+  .bottom-nav.is-compact { --tab-h: 46px; }
+  .bottom-nav.is-compact .bottom-nav-tabs button { min-width: 46px; width: 46px; padding: 0; gap: 0; }
+  .bottom-nav.is-compact button span { max-width: 0; max-height: 0; opacity: 0; }
+  .bottom-nav.is-compact .bottom-nav-more { gap: 0; }
+
+  /* Keep page content, the Settings save bar and toasts clear of the bar. */
+  .page-stage { padding-bottom: calc(100px + env(safe-area-inset-bottom)); }
+  .admin-savebar { bottom: calc(88px + env(safe-area-inset-bottom)); }
+  .toast { bottom: calc(88px + env(safe-area-inset-bottom)); }
+}
+@media (max-width: 380px) {
+  .bottom-nav { gap: 8px; }
+  .bottom-nav-tabs button { min-width: 56px; padding: 0 5px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bottom-nav-pill, .bottom-nav button, .bottom-nav button span { transition: none; }
+}

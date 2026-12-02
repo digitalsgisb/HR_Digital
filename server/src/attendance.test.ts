@@ -17,7 +17,7 @@ test("attendance timing and name comparison use stable employee details", () => 
 
 test("internal/OJT QR check-in is private, repeatable, closes correctly, and counts hours after end", async () => {
   const previous=env.emailTransport; env.emailTransport="preview";
-  const fixture=installTrainingFixture(); const server=createApp().listen(0,"127.0.0.1");
+  const fixture=installTrainingFixture(); const server=createApp({ auth: false }).listen(0,"127.0.0.1");
   await new Promise<void>(resolve=>server.once("listening",resolve));
   try {
     const address=server.address();assert.ok(address&&typeof address!=="string");const origin=`http://127.0.0.1:${address.port}`;

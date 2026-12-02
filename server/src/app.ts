@@ -14,11 +14,13 @@ import { z } from "zod";
 import { env } from "./env.js";
 import { createAttendancePageRouter } from "./attendance-page.js";
 import { createRouter } from "./routes.js";
+import { createAuthRouter, createUsersRouter, requireSignIn } from "./auth.js";
 
 const isMissingDatabaseUrlError = (error: unknown) =>
   error instanceof Error && error.message.includes("Environment variable not found: DATABASE_URL");
 
-export const createApp = () => {
+/** `auth: false` skips the sign-in gate; only tests for other features use it. */
+export const createApp = ({ auth = true }: { auth?: boolean } = {}) => {
   const app = express();
 
   if (env.trustProxy) app.set("trust proxy", 1);
@@ -31,6 +33,10 @@ export const createApp = () => {
   // Public company-car API for the /fleet/ page (Cloudflare bypass on /fleet/ only). Employee routes only.
   app.use("/fleet/api", createFleetWorkflowRouter({ guest: true }), createVehicleBookingRouter({ guest: true }));
   app.use("/fleet/api", (_req, res) => { res.status(404).json({ message: "Not found." }); });
+  // Everything under /api below needs a signed-in user, except /api/health and /api/auth/*.
+  app.use("/api", createAuthRouter());
+  if (auth) app.use("/api", requireSignIn());
+  app.use("/api", createUsersRouter());
   app.use("/api", createFleetWorkflowRouter());
   app.use("/api", createVehicleBookingRouter());
   app.use("/api", createFleetBoardRouter());

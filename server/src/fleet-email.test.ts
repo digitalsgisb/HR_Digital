@@ -119,7 +119,7 @@ test("a trip link reopens only an open trip", async (t) => {
   const old = db.vehicleTrip.findUnique;
   (db.vehicleTrip as any).findUnique = async ({ where }: any) => where.resumeToken === token ? trip : null;
   t.after(() => { (db.vehicleTrip as any).findUnique = old; });
-  const server = createApp().listen(0, "127.0.0.1");
+  const server = createApp({ auth: false }).listen(0, "127.0.0.1");
   await new Promise<void>(resolve => server.once("listening", resolve));
   t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
   const address = server.address(); assert.ok(address && typeof address !== "string");

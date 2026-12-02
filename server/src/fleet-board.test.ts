@@ -8,7 +8,7 @@ function serve(t: test.TestContext) {
   const replace = (target: any, key: string, handler: any) => { const old = target[key]; target[key] = handler; restore.push(() => { target[key] = old; }); };
   t.after(() => restore.reverse().forEach(fn => fn()));
   return { replace, start: async () => {
-    const server = createApp().listen(0, "127.0.0.1");
+    const server = createApp({ auth: false }).listen(0, "127.0.0.1");
     await new Promise<void>(resolve => server.once("listening", resolve));
     t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
     const address = server.address(); assert.ok(address && typeof address !== "string");

@@ -28,6 +28,21 @@ export const userRoles = [
 ] as const;
 export type UserRole = (typeof userRoles)[number];
 
+/** The three access levels HR Digital uses (stored as UserRole values). */
+export const appRoles = ["HR_ADMIN", "HR_STAFF", "VIEWER"] as const;
+export type AppRole = (typeof appRoles)[number];
+export const appRoleLabels: Record<AppRole, string> = { HR_ADMIN: "Admin", HR_STAFF: "Staff", VIEWER: "Viewer" };
+export const appRoleDescriptions: Record<AppRole, string> = {
+  HR_ADMIN: "Everything, including users and settings",
+  HR_STAFF: "All HR work, but not users or settings",
+  VIEWER: "Can look at everything but change nothing"
+};
+
+/** The signed-in person, as the browser sees them. */
+export type AuthUser = { id: string; username: string; displayName: string; email: string | null; role: AppRole };
+/** A user row on the Users page. */
+export type ManagedUser = AuthUser & { active: boolean; lastLoginAt: string | null; createdAt: string };
+
 export const vehicleStatuses = ["AVAILABLE", "IN_USE", "SERVICE_DUE", "OUT_OF_SERVICE"] as const;
 export type VehicleStatus = (typeof vehicleStatuses)[number];
 

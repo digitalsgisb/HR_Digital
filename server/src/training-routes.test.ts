@@ -7,7 +7,7 @@ import { installTrainingFixture } from "./training-fixture.js";
 test("plan API queues eligible participants, supports opt-out and archives training with pending mail cancellation", async () => {
   const previousMode = env.emailTransport; env.emailTransport = "preview";
   const fixture = installTrainingFixture();
-  const server = createApp().listen(0, "127.0.0.1");
+  const server = createApp({ auth: false }).listen(0, "127.0.0.1");
   await new Promise<void>(resolve => server.once("listening", resolve));
   try {
     const address = server.address(); assert.ok(address && typeof address !== "string");

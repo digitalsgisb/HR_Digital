@@ -4,7 +4,7 @@ import { createApp } from "./app.js";
 import { prisma } from "./prisma.js";
 
 async function serve(t: test.TestContext) {
-  const server = createApp().listen(0, "127.0.0.1");
+  const server = createApp({ auth: false }).listen(0, "127.0.0.1");
   await new Promise<void>(resolve => server.once("listening", resolve));
   t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
   const address = server.address(); assert.ok(address && typeof address !== "string");

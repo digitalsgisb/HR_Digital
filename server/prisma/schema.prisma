@@ -241,13 +241,35 @@ model TrainingCompletion {
   @@index([completedAt])
 }
 
+// People who can sign in to the HR workspace. Admins create them and set their passwords.
+// Roles in use: HR_ADMIN (Admin), HR_STAFF (Staff), VIEWER (Viewer, read-only).
 model UserAccount {
-  id          String   @id @default(cuid())
-  email       String   @unique
-  displayName String
-  role        UserRole @default(VIEWER)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id           String        @id @default(cuid())
+  username     String        @unique
+  email        String?       @unique
+  displayName  String
+  role         UserRole      @default(VIEWER)
+  passwordHash String
+  active       Boolean       @default(true)
+  lastLoginAt  DateTime?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  sessions     UserSession[]
+}
+
+// One signed-in browser. The cookie holds a random token; only its SHA-256 hash is stored.
+model UserSession {
+  id         String      @id @default(cuid())
+  tokenHash  String      @unique
+  userId     String
+  user       UserAccount @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userAgent  String?
+  createdAt  DateTime    @default(now())
+  lastSeenAt DateTime    @default(now())
+  expiresAt  DateTime
+
+  @@index([userId])
+  @@index([expiresAt])
 }
 
 model Vehicle {

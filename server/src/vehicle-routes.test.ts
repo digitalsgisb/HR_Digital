@@ -33,7 +33,7 @@ test("car QR loads only the requested active car and accepts a guest trip", asyn
     }
   };
   replace(prisma, "$transaction", async (run: any) => run(tx));
-  const server = createApp().listen(0, "127.0.0.1");
+  const server = createApp({ auth: false }).listen(0, "127.0.0.1");
   await new Promise<void>(resolve => server.once("listening", resolve));
   try {
     const address = server.address(); assert.ok(address && typeof address !== "string");

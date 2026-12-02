@@ -18,7 +18,7 @@ test("delivery records filter status, page results, and omit archived training",
  (prisma.trainingEmailJob as any).findMany=async({where,skip,take}:any)=>matching(where).slice(skip,skip+take);
  (prisma.trainingEmailJob as any).count=async({where}:any)=>matching(where).length;
  t.after(()=>{prisma.trainingEmailJob.findMany=originalFind;prisma.trainingEmailJob.count=originalCount;});
- const server=createApp().listen(0,"127.0.0.1");await new Promise<void>(resolve=>server.once("listening",resolve));t.after(()=>new Promise<void>(resolve=>server.close(()=>resolve())));const address=server.address();assert.ok(address&&typeof address!=="string");const url=`http://127.0.0.1:${address.port}/api/training-email/deliveries`;
+ const server=createApp({ auth: false }).listen(0,"127.0.0.1");await new Promise<void>(resolve=>server.once("listening",resolve));t.after(()=>new Promise<void>(resolve=>server.close(()=>resolve())));const address=server.address();assert.ok(address&&typeof address!=="string");const url=`http://127.0.0.1:${address.port}/api/training-email/deliveries`;
  const first:any=await(await fetch(url+"?status=FAILED")).json();assert.equal(first.total,26);assert.equal(first.rows.length,25);assert.ok(first.rows.every((row:any)=>row.status==="FAILED"&&row.id!=="job-0"));
  const second:any=await(await fetch(url+"?status=FAILED&page=1")).json();assert.equal(second.rows.length,1);assert.ok(!first.rows.some((row:any)=>row.id===second.rows[0].id));
  assert.equal((await fetch(url+"?status=unknown")).status,400);assert.equal((await fetch(url+"?page=-1")).status,400);

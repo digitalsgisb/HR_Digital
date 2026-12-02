@@ -38,7 +38,7 @@ test("HR can save templates and preview drafts without changing the saved templa
  (prisma.trainingEmailTemplate as any).findMany=async()=>[...rows.values()];
  (prisma.trainingEmailTemplate as any).upsert=async({where,create,update}:any)=>{const row={...(rows.get(where.kind)?{...rows.get(where.kind),...update}:create),updatedAt:new Date()};rows.set(where.kind,row);return row;};
  t.after(()=>{prisma.trainingEmailTemplate.findMany=originalFind;prisma.trainingEmailTemplate.upsert=originalUpsert;prisma.employee.findMany=originalPeople;});
- const server=createApp().listen(0,"127.0.0.1");await new Promise<void>(resolve=>server.once("listening",resolve));t.after(()=>new Promise<void>(resolve=>server.close(()=>resolve())));
+ const server=createApp({ auth: false }).listen(0,"127.0.0.1");await new Promise<void>(resolve=>server.once("listening",resolve));t.after(()=>new Promise<void>(resolve=>server.close(()=>resolve())));
  const address=server.address();assert.ok(address&&typeof address!=="string");const root=`http://127.0.0.1:${address.port}/api/training-email/templates`;
  const list:any=await(await fetch(root)).json();assert.equal(list.templates.length,6);assert.equal(list.templates[0].ccHod,true);
  const template={...trainingEmailTemplate("REMINDER"),subject:"HR reminder — {{training_name}}",cc:["hr@example.test"],bcc:["archive@example.test"],ccHod:false,replyTo:"hr@example.test",ccSuperior:true,ccEmployeeIds:["copy-person"]};
