@@ -1349,6 +1349,8 @@ body.fleet-access-mode { min-height: 100svh; overflow: visible; }
 .employee-email-route dd { margin: 6px 0 0; color: var(--ink-2); font-size: var(--fs-base); overflow-wrap: anywhere; }
 .employee-email-route dd strong { display: block; color: var(--ink); font-size: var(--fs-md); }
 .employee-email-route .missing dd { color: var(--warning); font-weight: 650; }
+.employee-email-route > div.optional { border-left-color: var(--line-strong); }
+.employee-email-route .optional dd { color: var(--muted); }
 .employee-form > .form-error { margin: 16px 21px 0; }
 .employee-form > .fleet-form-actions { position: sticky; bottom: 0; z-index: 2; padding: 14px 21px; border-top: 0; background: var(--panel); box-shadow: 0 -1px 0 var(--line); }
 .employee-form > .fleet-form-actions .button-secondary { min-width: 0; }

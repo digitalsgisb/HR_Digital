@@ -9,7 +9,7 @@ import { defaultTrainingEmailTemplates, emailVariables, trainingEmailKinds, trai
 const sampleDetails={...developerTrainingDetails,name:"Sample participant",training:"Sample training course"};
 const inputSchema = z.object({kind:z.enum(trainingEmailKinds),template:trainingEmailTemplateSchema});
 function sampleEmail(input:z.infer<typeof inputSchema>){
-  return renderConfiguredTrainingEmail(trainingEmailTemplate(input.kind,input.template),sampleDetails,env.clientOrigin,true,input.kind==="HOD_SUMMARY"?"Sample completed evaluation\nLearning: Safe working methods\nApplication: Daily safety checks\nNotes: Participant notes and attachments appear in the real email.":"",input.kind==="HOD_SUMMARY"?"Head of Department":input.kind==="SUPERIOR_REVIEW"?"Immediate Superior":sampleDetails.name);
+  return renderConfiguredTrainingEmail(trainingEmailTemplate(input.kind,input.template),sampleDetails,env.clientOrigin,true,input.kind==="HOD_SUMMARY"?"Sample completed evaluation\nLearning: Safe working methods\nApplication: Daily safety checks\nNotes: Participant notes and attachments appear in the real email.":"",input.kind==="HOD_SUMMARY"?"Head of Department":input.kind==="SUPERIOR_REVIEW"?"Head of Department":sampleDetails.name);
 }
 export function createTrainingEmailSettingsRouter(){
   const router=Router();

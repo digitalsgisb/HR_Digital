@@ -76,7 +76,8 @@ export async function processTrainingEmails(now = new Date(), db = prisma, sendM
     const job = await db.trainingEmailJob.findUniqueOrThrow({ where: { id: candidate.id }, include: { employee: {include:{department:departmentWithHod}}, session: { include: { course: true, completions: true } } } });
     const completion = job.session.completions.find(record => record.employeeId === job.employeeId);
     const hodEmail=resolvedHod(job.employee);
-    const reviewerEmail=job.employee.superiorEmail?.trim() || hodEmail;
+    // The three-month review is completed by the participant's HOD.
+    const reviewerEmail=hodEmail;
     const reviewAction=job.kind === "SUPERIOR_REVIEW";
     const owned = { id: job.id, status: "SENDING", claimToken };
     if (job.session.archivedAt || job.expiresAt <= new Date() || !completion || !(job.kind === "HOD_SUMMARY" || reviewAction ? !!completion.summarySubmittedAt && ["REQUIRED","COMPLETED"].includes(completion.status) && job.employee.status === "ACTIVE" : eligibleTrainingEmailRecipient(job.employee, completion.status))) {
@@ -87,7 +88,7 @@ export async function processTrainingEmails(now = new Date(), db = prisma, sendM
     const recurring = job.kind === "SUMMARY_REMINDER" || reviewAction;
     if (summaryAction && completion?.summarySubmittedAt) { await db.trainingEmailJob.updateMany({where:owned,data:{status:"CANCELLED",claimToken:null,lockedAt:null}}); continue; }
     if (["HOD_SUMMARY","SUPERIOR_REVIEW"].includes(job.kind) && !z.string().email().safeParse(reviewAction?reviewerEmail:hodEmail).success) {
-      await db.trainingEmailJob.updateMany({where:owned,data:{status:"PENDING",attempts:0,dueAt:new Date(now.getTime()+86400000),claimToken:null,lockedAt:null,lastError:"Missing HOD / superior email. Update Department HODs or the employee profile; delivery will retry automatically."}}); continue;
+      await db.trainingEmailJob.updateMany({where:owned,data:{status:"PENDING",attempts:0,dueAt:new Date(now.getTime()+86400000),claimToken:null,lockedAt:null,lastError:"Missing HOD email. Update Department HODs or the employee profile; delivery will retry automatically."}}); continue;
     }
     // Logged even when SMTP fails before the recipient/CC are resolved.
     const attempt = { recipient: job.recipient, cc: [] as string[], messageId: null as string | null };
@@ -114,13 +115,13 @@ export async function processTrainingEmails(now = new Date(), db = prisma, sendM
       const files = withForm && Array.isArray(completion?.summaryAttachments) ? completion.summaryAttachments as Array<{name:string;data:string}> : [];
       const formPdf = withForm && completion ? [{ filename: evaluationPdfName({ ...completion, employee: job.employee, session }), content: await evaluationPdf({ ...completion, review: null, reviewSubmittedAt: null, employee: job.employee, session }), contentType: "application/pdf", contentDisposition: "attachment" as const }] : [];
       const hodName=resolvedHodName(job.employee)||"Head of Department";
-      const recipientName=hodSummary?hodName:reviewAction?(job.employee.superiorEmail?job.employee.superiorName||"Reviewer":hodName):details.name;
+      const recipientName=hodSummary?hodName:reviewAction?hodName:details.name;
       const content=renderConfiguredTrainingEmail(settings,details,actionUrl,false,summaryText,recipientName);
       const extraPeople=settings.ccEmployeeIds.length?await db.employee.findMany({where:{id:{in:settings.ccEmployeeIds},status:"ACTIVE"},select:{email:true}}):[];
       // Reminder number for this send. The three-month review's first email is the request itself.
       const previousSends = recurring ? await db.trainingEmailEvent.count({ where: { jobId: job.id, outcome: "SENT" } }).catch(() => 0) : 0;
       const escalate = recurring && (reviewAction ? previousSends : previousSends + 1) >= ESCALATE_FROM_REMINDER;
-      const extraEmails=[...(escalate?[hodEmail,job.employee.superiorEmail??""]:[]),...extraPeople.flatMap(person=>person.email?[person.email]:[]),...(settings.ccSuperior?[reviewerEmail]:[]),...(settings.ccParticipant&&job.employee.email?[job.employee.email]:[])];
+      const extraEmails=[...(escalate?[hodEmail,job.employee.superiorEmail??""]:[]),...extraPeople.flatMap(person=>person.email?[person.email]:[]),...(settings.ccSuperior?[job.employee.superiorEmail??""]:[]),...(settings.ccParticipant&&job.employee.email?[job.employee.email]:[])];
       if(settings.ccEmployeeIds.length&&!(await db.trainingEmailJob.count({where:{...owned,session:{archivedAt:null}}})))continue;
       const copies = trainingEmailCopies(settings,recipient,hodEmail,extraEmails);
       const messageId = `<training-${job.id}${(job.kind==="SUMMARY_REMINDER"||reviewAction)?`-${job.sentAt?.getTime()||0}`:""}@hr-digital.local>`;

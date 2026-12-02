@@ -133,14 +133,14 @@ test("submitted summaries go to the HOD with notes and attachments; missing HODs
  }finally{Object.assign(env,old);}
 });
 
-test("department HOD is used at send time; superior reviews repeat and stop on submission",async()=>{
+test("department HOD is used at send time; HOD reviews repeat and stop on submission",async()=>{
  const old={...env};Object.assign(env,{emailTransport:"smtp",smtpHost:"localhost",smtpUser:""});
  try{
   const invitation=fixture();Object.assign(invitation.row.employee,{department:{hodEmail:"department@example.test"}});const messages:any[]=[];
   const send=async(m:any)=>{messages.push(m);return {};};
   await processTrainingEmails(new Date(),invitation.db,send);assert.equal(messages[0].cc,"department@example.test");
   const review=fixture();review.row.kind="SUPERIOR_REVIEW";review.row.session.dateEnd=new Date("2026-01-01");Object.assign(review.row.employee,{department:{hodEmail:"department@example.test"},superiorEmail:"superior@example.test"});Object.assign(review.row.session.completions[0],{summarySubmittedAt:new Date(),reviewToken:"review-token-test-123456789"});
-  await processTrainingEmails(new Date(),review.db,send);assert.equal(messages[1].to,"superior@example.test");assert.match(messages[1].html,/\/training\/review\/review-token-test-123456789/);assert.match(messages[1].text,/reread .*Section A/);assert.equal(messages[1].attachments[0].content.subarray(0,5).toString(),"%PDF-");assert.equal(review.row.status,"PENDING");assert.ok(review.row.dueAt>new Date());
+  await processTrainingEmails(new Date(),review.db,send);assert.equal(messages[1].to,"department@example.test");assert.match(messages[1].html,/\/training\/review\/review-token-test-123456789/);assert.match(messages[1].text,/reread .*Section A/);assert.equal(messages[1].attachments[0].content.subarray(0,5).toString(),"%PDF-");assert.equal(review.row.status,"PENDING");assert.ok(review.row.dueAt>new Date());
   Object.assign(review.row.session.completions[0],{reviewSubmittedAt:new Date()});review.row.dueAt=new Date("2020-01-01");await processTrainingEmails(new Date(),review.db,send);assert.equal(review.row.status,"CANCELLED");assert.equal(messages.length,2);
  }finally{Object.assign(env,old);}
 });
@@ -197,10 +197,10 @@ test("from the fifth evaluation reminder the HOD and superior are copied",async(
   assert.equal(messages.length,5);
   for(const message of messages.slice(0,4))assert.equal(message.cc,undefined);
   assert.equal(messages[4].cc,"hod@example.test, superior@example.test");
-  // Three-month review: request + 4 reminders plain; the 5th reminder (6th send) escalates. The superior is the recipient.
+  // Three-month review: request + 4 reminders plain; the 5th reminder (6th send) escalates. The HOD is the recipient and the superior is copied.
   const review=fixture();review.row.kind="SUPERIOR_REVIEW";Object.assign(review.row.employee,{hodEmail:"hod@example.test",superiorEmail:"superior@example.test"});Object.assign(review.row.session.completions[0],{summarySubmittedAt:new Date(),reviewToken:"review-token-test-123456789"});const reviews:any[]=[];
   for(let n=1;n<=6;n++){review.row.dueAt=new Date("2020-01-01");await processTrainingEmails(new Date(),review.db,async m=>{reviews.push(m);return {};});}
-  assert.equal(reviews.length,6);assert.equal(reviews[4].cc,undefined);assert.equal(reviews[5].to,"superior@example.test");assert.equal(reviews[5].cc,"hod@example.test");
+  assert.equal(reviews.length,6);assert.equal(reviews[4].cc,undefined);assert.equal(reviews[5].to,"hod@example.test");assert.equal(reviews[5].cc,"superior@example.test");
  }finally{Object.assign(env,old);}
 });
 

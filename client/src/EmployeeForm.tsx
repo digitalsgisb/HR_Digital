@@ -113,7 +113,7 @@ export function EmployeeForm({ employee, draft, employees, departments, onSubmit
     ? { name: department.hodEmployee.name || department.hodEmployee.employeeId, email: department.hodEmployee.email }
     : department?.hodName || department?.hodEmail ? { name: department.hodName || department.hodEmail || "", email: department.hodEmail } : null;
   const hod = hodOverride && (form.hodEmail || form.hodName) ? { name: form.hodName || departmentHod?.name || form.hodEmail || "", email: form.hodEmail || departmentHod?.email } : departmentHod;
-  const reviewer = form.superiorEmail ? { name: form.superiorName || form.superiorEmail, email: form.superiorEmail } : null;
+  const superior = form.superiorEmail ? { name: form.superiorName || form.superiorEmail, email: form.superiorEmail } : null;
   const isNewDepartment = !!text("department").trim() && !department;
   const leftCompany = ["INACTIVE", "RESIGNED", "TERMINATED"].includes(form.status);
   const rollMaking = form.section === "Roll Making";
@@ -155,17 +155,17 @@ export function EmployeeForm({ employee, draft, employees, departments, onSubmit
     <fieldset className="employee-form-group">
       <legend>Who reviews their training</legend>
       <div className="form-grid">
-        <PersonField label="Immediate superior" name={text("superiorName")} email={text("superiorEmail")} onName={set("superiorName")} onEmail={set("superiorEmail")} people={people} emailLabel="Superior's email" emailHelp="Gets the 3-month review form after each training." />
         <div className="field span-2 employee-hod">
           <span>Head of department</span>
           <p>{departmentHod ? <>Uses the {department?.name} HOD, <strong>{departmentHod.name}</strong>{departmentHod.email ? ` (${departmentHod.email})` : ", who has no email"}.</> : department ? <>{department.name} has no HOD yet. Set one in Department HODs, or add one for this person.</> : "Choose a department to see its HOD."}</p>
           <label className="employee-hod-toggle"><input type="checkbox" checked={hodOverride} onChange={event => setHodOverride(event.target.checked)} />Use a different HOD for this person</label>
         </div>
         {hodOverride && <PersonField label="HOD name" name={text("hodName")} email={text("hodEmail")} onName={set("hodName")} onEmail={set("hodEmail")} people={people} emailLabel="HOD email" />}
+        <PersonField label="Immediate superior" name={text("superiorName")} email={text("superiorEmail")} onName={set("superiorName")} onEmail={set("superiorEmail")} people={people} emailLabel="Superior's email" emailHelp="Copied when evaluation or review reminders are overdue." />
       </div>
       <dl className="employee-email-route" aria-label="Who gets this person's training emails">
-        <div className={hod?.email ? "" : "missing"}><dt><Mail size={15} />Copy of their evaluation</dt><dd>{hod?.email ? <><strong>{hod.name}</strong>{hod.email}</> : "Nobody. Add an HOD with an email."}</dd></div>
-        <div className={reviewer ? "" : "missing"}><dt><ClipboardCheck size={15} />3-month review</dt><dd>{reviewer ? <><strong>{reviewer.name}</strong>{reviewer.email}</> : "Nobody. Add the superior's email."}</dd></div>
+        <div className={hod?.email ? "" : "missing"}><dt><ClipboardCheck size={15} />Evaluation copy and 3-month review</dt><dd>{hod?.email ? <><strong>{hod.name}</strong>{hod.email}</> : "Nobody. Add an HOD with an email."}</dd></div>
+        <div className={superior ? "" : "optional"}><dt><Mail size={15} />Copied on overdue reminders</dt><dd>{superior ? <><strong>{superior.name}</strong>{superior.email}</> : "Nobody. Add the superior's email to copy them."}</dd></div>
       </dl>
     </fieldset>
 
