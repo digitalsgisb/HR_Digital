@@ -24,7 +24,13 @@ test("superior review gates three-month stage, retains drafts, validates dates a
  const server=createApp().listen(0,"127.0.0.1");await new Promise<void>(r=>server.once("listening",r));t.after(()=>new Promise<void>(r=>server.close(()=>r())));const address=server.address();assert.ok(address&&typeof address!=="string");
  const url=`http://127.0.0.1:${address.port}/training/review/${row.reviewToken}`;
  const save=(data:any)=>fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});
- assert.match(await(await fetch(url)).text(),/Three-month review/);
+ const page=await(await fetch(url)).text();assert.match(page,/Three-month review/);assert.match(page,/<details class="eval-section eval-a" open>/);
+ // HR sees the same form read-only, before it opens for the reviewer too.
+ (prisma.trainingCompletion as any).findUnique=async({where}:any)=>where.reviewToken===row.reviewToken||where.id===row.id?row:null;
+ const previewUrl=`http://127.0.0.1:${address.port}/api/training-summaries/${row.id}/review-preview`;
+ row.session.dateEnd=new Date("2099-01-01");const preview=await(await fetch(previewUrl)).text();row.session.dateEnd=new Date("2020-01-02");
+ assert.match(preview,/HR preview/);assert.match(preview,/<fieldset class="eval-preview" disabled>/);assert.match(preview,/B\.I Applying the skills/);assert.doesNotMatch(preview,/Submit review to HR/);
+ assert.equal((await fetch(`http://127.0.0.1:${address.port}/api/training-summaries/missing/review-preview`)).status,404);
  assert.equal((await save({evaluation:{reviewer:"Draft reviewer"}})).status,200);assert.equal(row.review.reviewer,"Draft reviewer");assert.equal(row.reviewSubmittedAt,null);
  assert.equal((await save({evaluation:{},submit:true})).status,400);
  const answers=Object.fromEntries(reviewerFields.map(f=>[f.key,f.options?.[0]|| (f.key.endsWith("Date")?"2020-04-05":"Test acknowledgement")]));

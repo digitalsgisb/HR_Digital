@@ -140,7 +140,7 @@ test("department HOD is used at send time; superior reviews repeat and stop on s
   const send=async(m:any)=>{messages.push(m);return {};};
   await processTrainingEmails(new Date(),invitation.db,send);assert.equal(messages[0].cc,"department@example.test");
   const review=fixture();review.row.kind="SUPERIOR_REVIEW";review.row.session.dateEnd=new Date("2026-01-01");Object.assign(review.row.employee,{department:{hodEmail:"department@example.test"},superiorEmail:"superior@example.test"});Object.assign(review.row.session.completions[0],{summarySubmittedAt:new Date(),reviewToken:"review-token-test-123456789"});
-  await processTrainingEmails(new Date(),review.db,send);assert.equal(messages[1].to,"superior@example.test");assert.match(messages[1].html,/\/training\/review\/review-token-test-123456789/);assert.equal(review.row.status,"PENDING");assert.ok(review.row.dueAt>new Date());
+  await processTrainingEmails(new Date(),review.db,send);assert.equal(messages[1].to,"superior@example.test");assert.match(messages[1].html,/\/training\/review\/review-token-test-123456789/);assert.match(messages[1].text,/reread .*Section A/);assert.equal(messages[1].attachments[0].content.subarray(0,5).toString(),"%PDF-");assert.equal(review.row.status,"PENDING");assert.ok(review.row.dueAt>new Date());
   Object.assign(review.row.session.completions[0],{reviewSubmittedAt:new Date()});review.row.dueAt=new Date("2020-01-01");await processTrainingEmails(new Date(),review.db,send);assert.equal(review.row.status,"CANCELLED");assert.equal(messages.length,2);
  }finally{Object.assign(env,old);}
 });

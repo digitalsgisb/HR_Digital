@@ -20,6 +20,12 @@ router.get("/training-summaries/:id/pdf",async(req,res,next)=>{try{
  if(!record?.summarySubmittedAt) throw new AttendanceError(404,"This evaluation has not been submitted yet.");
  res.set("Cache-Control","no-store").type("pdf").set("Content-Disposition",`${req.query.download?"attachment":"inline"}; filename="${evaluationPdfName(record)}"`).send(await evaluationPdf(record));
 }catch(e){next(e);}});
+// HR's read-only view of the three-month review form (Section A to reread, then B–D) as the reviewer sees it.
+router.get("/training-summaries/:id/review-preview",async(req,res,next)=>{try{
+ const record=await prisma.trainingCompletion.findUnique({where:{id:String(req.params.id)},include:{employee:true,session:{include:{course:true}}}});
+ if(!record||record.session.archivedAt||!record.session.dateEnd) throw new AttendanceError(404,"This review is unavailable.");
+ res.set("Cache-Control","no-store").set("X-Robots-Tag","noindex, nofollow").type("html").send(publicTrainingPage(reviewPage(record,false,true),{title:"Three-month review preview",section:"Training evaluation",variant:"evaluation",script:""}));
+}catch(e){next(e);}});
 router.get("/training-summaries/status",async(_req,res,next)=>{try{
  const now=new Date();const base={summarySubmittedAt:null,status:{in:["REQUIRED","COMPLETED"] as ("REQUIRED"|"COMPLETED")[]},employee:{status:"ACTIVE" as const}};
  const [outstanding,overdue,submitted]=await Promise.all([prisma.trainingCompletion.count({where:{...base,session:{archivedAt:null,dateEnd:{lte:now}}}}),prisma.trainingCompletion.count({where:{...base,session:{archivedAt:null,dateEnd:{lte:new Date(now.getTime()-7*86400000)}}}}),prisma.trainingCompletion.count({where:{summarySubmittedAt:{not:null},session:{archivedAt:null}}})]);
@@ -141,23 +147,26 @@ function participantPage(r: PortalRecord, draft: boolean) {
     + `${message(draft)}${actionBar("Submit evaluation")}</form>`;
 }
 
-function reviewPage(r: Awaited<ReturnType<typeof loadReview>>, draft: boolean) {
+/** `preview`: HR's read-only view of exactly what the reviewer gets, whatever the review's state. */
+export function reviewPage(r: Awaited<ReturnType<typeof loadReview>>, draft: boolean, preview = false) {
   const due = reviewDueDate(r.session.dateEnd!), participant = r.employee.name || r.employee.employeeId;
-  const lead = `Three months after training, review how ${escapeHtml(participant)} is applying it. Fill in C after your feedback discussion and D after updating the skills map; save a draft between stages. Typed names record acknowledgement; they are not digital signatures.`;
+  const lead = `Three months after training, review how ${escapeHtml(participant)} is applying it. Start by rereading their evaluation below, then complete Section B. Fill in C after your feedback discussion and D after updating the skills map; save a draft between stages. Typed names record acknowledgement; they are not digital signatures.`;
   const facts = record([["Participant", participant], ["Employee no.", r.employee.employeeId], ["Review opens", longDate(due)]]);
-  const sectionA = `<details class="eval-section eval-a"><summary><h2>Participant's evaluation (Section A)</h2></summary>${r.summarySubmittedAt ? sectionAAnswers(r) : "<p>Not submitted yet.</p>"}</details>`;
-  const head = header("Three-month review", r.session.course.name, r.session.dateStart, lead) + facts;
-  if (r.reviewSubmittedAt) return `${head}${done("Review submitted to HR", `Received ${escapeHtml(longDate(r.reviewSubmittedAt))}.`)}<section class="eval-section"><h2>Your review</h2>${renderAnswerList(reviewerFields, r.review)}</section>${sectionA}`;
-  if (!r.summarySubmittedAt) return `${head}<p class="eval-wait">The participant has not submitted Section A yet. This review opens once they do.</p>`;
-  if (new Date() < due) return `${head}<p class="eval-wait">This review opens on <strong>${escapeHtml(longDate(due))}</strong>, three months after training.</p>${sectionA}`;
+  // Open by default: the reviewer is asked to reread Section A before answering Section B.
+  const sectionA = `<details class="eval-section eval-a" open><summary><h2>Section A: ${escapeHtml(participant)}'s evaluation</h2></summary>${r.summarySubmittedAt ? `<p class="eval-section-note">Submitted ${escapeHtml(longDate(r.summarySubmittedAt))}, after the training. Reread it before you complete Section B.</p>${sectionAAnswers(r)}` : "<p>Not submitted yet.</p>"}</details>`;
+  const banner = preview ? `<p class="eval-wait"><strong>HR preview.</strong> This is the form the reviewer (${escapeHtml(r.employee.superiorName || r.employee.superiorEmail || "immediate superior or HOD")}) completes. ${r.reviewSubmittedAt ? `They submitted it on ${escapeHtml(longDate(r.reviewSubmittedAt))}.` : new Date() < due ? `It opens for them on ${escapeHtml(longDate(due))}.` : "It is open for them now."} Nothing can be changed here.</p>` : "";
+  const head = header("Three-month review", r.session.course.name, r.session.dateStart, lead) + banner + facts;
+  if (r.reviewSubmittedAt && !preview) return `${head}${done("Review submitted to HR", `Received ${escapeHtml(longDate(r.reviewSubmittedAt))}.`)}<section class="eval-section"><h2>Your review</h2>${renderAnswerList(reviewerFields, r.review)}</section>${sectionA}`;
+  if (!r.summarySubmittedAt && !preview) return `${head}<p class="eval-wait">The participant has not submitted Section A yet. This review opens once they do.</p>`;
+  if (new Date() < due && !preview) return `${head}<p class="eval-wait">This review opens on <strong>${escapeHtml(longDate(due))}</strong>, three months after training.</p>${sectionA}`;
   const saved = (r.review || {}) as Record<string, string>;
-  return `${head}${sectionA}<form class="eval-form" novalidate>`
-    + section("B.I Applying the skills", questions(reviewerFields, ["demonstrated", "applicationExamples", "applied"], saved))
+  const body = section("B.I Applying the skills", questions(reviewerFields, ["demonstrated", "applicationExamples", "applied"], saved))
     + section("B.II Effect on job performance", questions(reviewerFields, ["impact", "improvements", "improvementOther"], saved))
     + section("B.III Training effectiveness", questions(reviewerFields, ["effectiveness", "objectives", "improvement", "reviewer", "reviewDate"], saved))
     + section("C. Feedback discussion", questions(reviewerFields, ["discussionDate", "conductedBy", "employeeAcknowledgement", "hodAcknowledgement", "hodDate"], saved), "Complete after you discuss this review with the participant.")
-    + section("D. Skills map", questions(reviewerFields, ["skillsUpdatedBy", "skillsUpdatedDate"], saved), "Complete after the participant's skills map is updated.")
-    + `${message(draft)}${actionBar("Submit review to HR")}</form>`;
+    + section("D. Skills map", questions(reviewerFields, ["skillsUpdatedBy", "skillsUpdatedDate"], saved), "Complete after the participant's skills map is updated.");
+  if (preview) return `${head}${sectionA}<form class="eval-form" novalidate><fieldset class="eval-preview" disabled>${body}</fieldset></form>`;
+  return `${head}${sectionA}<form class="eval-form" novalidate>${body}${message(draft)}${actionBar("Submit review to HR")}</form>`;
 }
 
 /** Name suggestions for the superior / reviewer fields. Names and departments of active staff only. */

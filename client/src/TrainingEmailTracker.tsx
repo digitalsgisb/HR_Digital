@@ -170,6 +170,7 @@ function TrainingEmailDetail({ id, onBack, showNotice }: { id: string; onBack: (
                   <small><span className="visually-hidden">{stateWord[stop.status]}: </span>{stop.detail}</small>
                   {stop.extra && <small className="journey-extra">{stop.extra}</small>}
                   {stop.key === "SUBMITTED" && stop.status === "done" && <a className="journey-link" href={apiPath(`/api/training-summaries/${person.completionId}/pdf`)} target="_blank" rel="noreferrer">View form</a>}
+                  {stop.key === "SUPERIOR_REVIEW" && person.summarySubmittedAt && <a className="journey-link" href={apiPath(`/api/training-summaries/${person.completionId}/review-preview`)} target="_blank" rel="noreferrer">View form</a>}
                   {stop.status === "failed" && stop.jobId && <button className="tracker-retry" disabled={busy} onClick={() => retry(stop.jobId!)}><RotateCcw size={12} />Retry</button>}
                 </li>)}
               </ol>

@@ -103,12 +103,16 @@ export async function processTrainingEmails(now = new Date(), db = prisma, sendM
       const recipient = (reviewAction ? reviewerEmail : job.kind === "HOD_SUMMARY" ? hodEmail : job.employee.email!).trim().toLowerCase();
       if (summaryAction && !(await db.trainingEmailJob.count({where:{...owned,session:{archivedAt:null,completions:{some:{employeeId:job.employeeId,summarySubmittedAt:null}}}}}))) continue;
       const hodSummary = job.kind === "HOD_SUMMARY";
-      // The HOD gets the form as a PDF; the email itself only carries the headline answers.
+      // The HOD gets the form as a PDF, and so does the reviewer three months later so they can
+      // reread Section A before completing Section B. The email itself only carries the headline answers.
+      const withForm = hodSummary || reviewAction;
       const answers = (completion?.evaluation || {}) as Record<string, string>;
       const answer = (key: string) => answerText(participantFields.find(f => f.key === key)!, answers[key]);
-      const summaryText = hodSummary ? [`${job.employee.name || job.employee.employeeId} submitted the training evaluation for ${session.course.name}.`, "", `Relevance to their job: ${answer("relevance")}`, `Confidence applying the skills: ${answer("confidence")}`, `Opportunity to apply the skills: ${answer("opportunity")}`, `Assistance requested from their superior: ${answer("assistance")}`, "", "The complete evaluation (FR-HR-002, Section A) is attached as a PDF, with any files the participant added."].join("\n") : "";
-      const files = hodSummary && Array.isArray(completion?.summaryAttachments) ? completion.summaryAttachments as Array<{name:string;data:string}> : [];
-      const formPdf = hodSummary && completion ? [{ filename: evaluationPdfName({ ...completion, employee: job.employee, session }), content: await evaluationPdf({ ...completion, review: null, reviewSubmittedAt: null, employee: job.employee, session }), contentType: "application/pdf", contentDisposition: "attachment" as const }] : [];
+      const headline = [`Relevance to their job: ${answer("relevance")}`, `Confidence applying the skills: ${answer("confidence")}`, `Opportunity to apply the skills: ${answer("opportunity")}`, `Assistance requested from their superior: ${answer("assistance")}`];
+      const participantName = job.employee.name || job.employee.employeeId;
+      const summaryText = reviewAction ? [`Before you complete Section B, please reread ${participantName}'s own evaluation (Section A), attached as a PDF. It also appears at the top of the review form.`, "", "What they said after the training:", ...headline].join("\n") : hodSummary ? [`${participantName} submitted the training evaluation for ${session.course.name}.`, "", ...headline, "", "The complete evaluation (FR-HR-002, Section A) is attached as a PDF, with any files the participant added."].join("\n") : "";
+      const files = withForm && Array.isArray(completion?.summaryAttachments) ? completion.summaryAttachments as Array<{name:string;data:string}> : [];
+      const formPdf = withForm && completion ? [{ filename: evaluationPdfName({ ...completion, employee: job.employee, session }), content: await evaluationPdf({ ...completion, review: null, reviewSubmittedAt: null, employee: job.employee, session }), contentType: "application/pdf", contentDisposition: "attachment" as const }] : [];
       const hodName=resolvedHodName(job.employee)||"Head of Department";
       const recipientName=hodSummary?hodName:reviewAction?(job.employee.superiorEmail?job.employee.superiorName||"Reviewer":hodName):details.name;
       const content=renderConfiguredTrainingEmail(settings,details,actionUrl,false,summaryText,recipientName);

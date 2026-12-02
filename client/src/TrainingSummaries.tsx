@@ -1,6 +1,6 @@
 import { participantStage, reviewStage } from "./evaluation-status";
 import { useEffect, useState } from "react";
-import { Download, FileText, RefreshCw } from "lucide-react";
+import { ClipboardCheck, Download, FileText, RefreshCw } from "lucide-react";
 import { workflowRequest } from "./FleetAccess";
 import { apiPath } from "./api-base";
 
@@ -81,6 +81,7 @@ export function TrainingSummaries() {
                         {row.submittedAt ? <>
                             <a className="button button-primary" href={pdf} target="_blank" rel="noreferrer"><FileText size={15} />View form</a>
                             <a className="button button-secondary" href={`${pdf}?download=1`}><Download size={15} />Download PDF</a>
+                            <a className="button button-secondary" href={apiPath(`/api/training-summaries/${row.id}/review-preview`)} target="_blank" rel="noreferrer"><ClipboardCheck size={15} />3-month review form</a>
                         </> : ["Outstanding", "Draft"].includes(stage) && <a className="button button-secondary" href={row.url} target="_blank" rel="noreferrer">Open participant's form</a>}
                     </div>
                 </header>

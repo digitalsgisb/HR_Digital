@@ -80,6 +80,7 @@ details.eval-section>summary{cursor:pointer;list-style:none;display:flex;align-i
 details.eval-section>summary::-webkit-details-marker{display:none}details.eval-section>summary h2{font-size:17px;margin:0}
 details.eval-section>summary::after{content:"Show";font-size:13px;font-weight:650;color:#8d2027}details.eval-section[open]>summary::after{content:"Hide"}
 @media(max-width:760px){.eval-record{grid-template-columns:repeat(2,minmax(0,1fr))}.eval-section{padding:4px 18px 6px;border-radius:16px}.choice-pair{grid-template-columns:repeat(2,minmax(0,1fr))}.star svg{width:44px;height:44px}.eval-bar{flex-direction:column;align-items:stretch;gap:10px}.eval-actions{display:grid;grid-template-columns:1fr 1.4fr}.eval-actions button{padding:13px 10px}.eval-form .q-follow{margin-left:6px;padding-left:16px}.answer-list dd{margin-left:0}}
+.eval-preview{border:0;padding:0;margin:0;min-width:0}
 @media(prefers-reduced-motion:reduce){.q-follow.is-new{animation:none}}`;
 
 export const publicTrainingStyleVersion=createHash("sha256").update(publicTrainingStyles).digest("hex").slice(0,12);
