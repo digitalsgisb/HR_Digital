@@ -72,7 +72,7 @@ export const createApp = ({ auth = true }: { auth?: boolean } = {}) => {
     });
   }
 
-  app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  app.use((error: unknown, req: express.Request, res: express.Response, _next: express.NextFunction) => {
     if (isMissingDatabaseUrlError(error)) {
       res.status(503).json({
         message: "Database is not configured yet. Set DATABASE_URL in server/.env after installing PostgreSQL."
@@ -87,6 +87,16 @@ export const createApp = ({ auth = true }: { auth?: boolean } = {}) => {
 
     if (error instanceof Error && "status" in error && typeof error.status === "number") {
       res.status(error.status).json({ message: error.message });
+      return;
+    }
+
+    // Database errors print the whole query, including what was typed (on sign-in routes, passwords
+    // and password hashes). Never send them to the browser, and keep them out of the log on those routes.
+    if (error instanceof Error && error.name.startsWith("PrismaClient")) {
+      const code = "code" in error ? ` ${String(error.code)}` : "";
+      const sensitive = /^\/api\/(auth|users)(\/|$)/.test(req.path);
+      console.error(sensitive ? `${error.name}${code} on ${req.method} ${req.path} (details withheld: may contain passwords)` : error);
+      res.status(500).json({ message: "Something went wrong while saving. Please try again, or contact the HR Digital admin." });
       return;
     }
 

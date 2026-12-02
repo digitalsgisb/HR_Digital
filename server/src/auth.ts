@@ -164,10 +164,11 @@ export function createAuthRouter() {
   router.post("/auth/setup", async (req, res, next) => {
     try {
       const input = z.object({ displayName: displayNameSchema, username: usernameSchema, password: passwordSchema }).parse(req.body);
-      const passwordHash = await hashPassword(input.password);
+      const { password, ...details } = input;
+      const passwordHash = await hashPassword(password);
       const user = await prisma.$transaction(async (tx) => {
         if (await tx.userAccount.count()) throw httpError(409, "HR Digital already has users. Sign in instead.");
-        return tx.userAccount.create({ data: { ...input, passwordHash, role: "HR_ADMIN", lastLoginAt: new Date() }, select: userSelect });
+        return tx.userAccount.create({ data: { ...details, passwordHash, role: "HR_ADMIN", lastLoginAt: new Date() }, select: userSelect });
       });
       await startSession(req, res, user.id);
       res.status(201).json({ user: toAuthUser(user) });

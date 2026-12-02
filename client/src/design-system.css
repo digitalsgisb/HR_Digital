@@ -286,6 +286,9 @@ body { background: var(--canvas); color: var(--ink); -webkit-font-smoothing: ant
 /* ---- Sign-in, account menu and user management ---------------------------------------- */
 .auth-screen { display: grid; min-height: 100vh; min-height: 100dvh; place-items: center; align-content: center; gap: 18px; padding: 24px 16px; background: radial-gradient(circle at 20% 0%, #2b2c30 0%, #0c0d0e 55%); }
 .auth-loading { color: rgba(255,255,255,.7); font-size: var(--fs-md); }
+/* Grid children default to min-width: auto, so one long unbreakable word would widen the whole card. */
+.auth-card > * { min-width: 0; }
+.auth-card .form-error, .user-form .form-error { overflow-wrap: anywhere; }
 .auth-card { display: grid; gap: 15px; width: min(420px, 100%); padding: 28px; border: 1px solid rgba(255,255,255,.12); border-radius: var(--r-xl); background: var(--panel); box-shadow: 0 30px 80px rgba(0,0,0,.45); animation: fleetDialogIn .32s var(--ease) both; }
 .auth-brand { display: flex; align-items: center; gap: 12px; margin: -28px -28px 4px; padding: 18px 22px; border-radius: var(--r-xl) var(--r-xl) 0 0; color: #fff; background: linear-gradient(120deg, #0c0d0e, #242528); }
 .auth-brand img { width: 46px; height: 46px; object-fit: contain; }
