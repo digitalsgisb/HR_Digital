@@ -1324,3 +1324,39 @@ body.fleet-access-mode { min-height: 100svh; overflow: visible; }
 .participant-remove-dialog .button-danger{padding:10px 16px}
 @media(max-width:520px){.participant-remove-dialog{padding:20px}.participant-remove-dialog .toolbar-actions{flex-direction:column-reverse;align-items:stretch}.participant-remove-stops li{flex-direction:column;gap:2px}.participant-remove-stops li span{text-align:left}}
 @media(prefers-reduced-motion:reduce){.participant-action,.journey-row.removed .journey-rail{transition:none}}
+
+/* Add / edit employee form */
+.employee-form { gap: 0; padding: 0; }
+.employee-form-group { min-width: 0; margin: 0; padding: 20px 21px 22px; border: 0; border-bottom: 1px solid var(--line); }
+.employee-form-group > legend { float: left; width: 100%; margin: 0 0 14px; padding: 0; color: var(--ink); font-size: var(--fs-md); font-weight: 800; }
+.employee-form-group > legend + * { clear: both; }
+.employee-form .field > span { color: var(--ink-2); font-weight: 700; }
+.employee-form .field input[readonly] { color: var(--muted); background: var(--soft); }
+.employee-form .field select { appearance: auto; }
+.pick-or-type { display: flex; gap: 6px; min-width: 0; }
+.pick-or-type input { flex: 1; min-width: 0; }
+.pick-or-type-switch { flex: none; height: 40px; padding: 0 11px; border: 1px solid var(--line); border-radius: var(--r-sm); color: var(--ink-2); background: var(--soft); font-size: var(--fs-sm); font-weight: 700; cursor: pointer; transition: background var(--dur-state) var(--ease); }
+.pick-or-type-switch:hover { background: var(--line); }
+.directory-match { display: flex; align-items: center; gap: 5px; color: var(--success); }
+.employee-hod p { margin: 0; color: var(--ink-2); font-size: var(--fs-base); line-height: 1.5; }
+.employee-hod-toggle { display: inline-flex; align-items: center; gap: 8px; width: fit-content; margin-top: 4px; color: var(--ink-2); font-size: var(--fs-base); font-weight: 600; cursor: pointer; }
+.employee-hod-toggle input { width: 16px; height: 16px; margin: 0; accent-color: var(--ink); }
+.employee-email-route { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 18px 0 0; border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; }
+.employee-email-route > div { min-width: 0; padding: 12px 14px; border-left: 3px solid var(--ink); background: var(--soft); }
+.employee-email-route > div + div { border-left-width: 3px; box-shadow: inset 1px 0 0 var(--line); }
+.employee-email-route > div.missing { border-left-color: var(--warning); background: var(--warning-soft); }
+.employee-email-route dt { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: var(--fs-sm); font-weight: 700; }
+.employee-email-route dd { margin: 6px 0 0; color: var(--ink-2); font-size: var(--fs-base); overflow-wrap: anywhere; }
+.employee-email-route dd strong { display: block; color: var(--ink); font-size: var(--fs-md); }
+.employee-email-route .missing dd { color: var(--warning); font-weight: 650; }
+.employee-form > .form-error { margin: 16px 21px 0; }
+.employee-form > .fleet-form-actions { position: sticky; bottom: 0; z-index: 2; padding: 14px 21px; border-top: 0; background: var(--panel); box-shadow: 0 -1px 0 var(--line); }
+.employee-form > .fleet-form-actions .button-secondary { min-width: 0; }
+@media (max-width: 700px) {
+  .employee-form-group { padding: 16px 15px 18px; }
+  .employee-email-route { grid-template-columns: 1fr; }
+  .employee-email-route > div + div { box-shadow: inset 0 1px 0 var(--line); }
+  .employee-form > .fleet-form-actions { flex-direction: column-reverse; padding: 12px 15px; }
+  .employee-form > .fleet-form-actions .button { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) { .pick-or-type-switch { transition: none; } }
