@@ -702,6 +702,36 @@ html[data-department-transition]::view-transition-new(root) { animation: none; m
 .attendance-qr .toolbar-actions { flex-wrap: wrap; }
 .attendance-employee-id { display: block; margin-top: 6px; }
 @media(max-width:800px) { .training-attendance-grid { grid-template-columns: 1fr; } .training-attendance-dialog { padding: 20px; } }
+.roster { margin-top: 14px; }
+.roster-progress { height: 6px; margin-bottom: 16px; overflow: hidden; border-radius: var(--r-pill); background: #eeeae8; }
+.roster-progress i { display: block; height: 100%; border-radius: inherit; background: var(--green); transition: width .7s cubic-bezier(.2,.8,.2,1); }
+.roster-latest { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: 14px; padding: 16px 18px; border: 1px solid #b9d7c9; border-radius: var(--r-md); background: var(--green-light); animation: rosterLatestIn .5s cubic-bezier(.2,.8,.2,1) both; }
+.roster-latest small { display: block; color: #4f7a66; font-size: var(--fs-xs); font-weight: 750; }
+.roster-latest strong { display: block; margin: 3px 0 2px; color: var(--ink); font-size: 18px; line-height: 1.3; overflow-wrap: anywhere; }
+.roster-latest span:not(.roster-mark) { color: #5f7e71; font-size: var(--fs-sm); }
+.roster-latest time { color: var(--green); font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.roster-latest .roster-mark { width: 38px; height: 38px; }
+.roster-latest-empty { border-color: var(--line); background: #faf8f7; animation: none; }
+.roster-latest-empty small, .roster-latest-empty span:not(.roster-mark) { color: var(--subtle); }
+.roster-list { position: relative; margin: 14px 0 0; padding: 0; list-style: none; border-top: 1px solid #eee9e6; }
+.roster-row { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: 14px; padding: 12px 14px; border-bottom: 1px solid #eee9e6; background: white; }
+.roster-who strong { display: block; color: #6a6260; font-size: var(--fs-base); font-weight: 700; }
+.roster-row.in .roster-who strong { color: var(--ink); font-weight: 800; }
+.roster-who small, .roster-when small { display: block; margin-top: 3px; color: var(--subtle); font-size: var(--fs-xs); }
+.roster-when { text-align: right; white-space: nowrap; }
+.roster-when time { display: block; color: var(--ink); font-weight: 800; font-variant-numeric: tabular-nums; }
+.roster-row.in .roster-when small { color: var(--green); font-weight: 700; }
+.roster-mark { display: grid; place-items: center; width: 26px; height: 26px; flex: none; border: 1.5px dashed #cfc8c4; border-radius: 50%; color: white; transition: background-color .3s, border-color .3s; }
+.roster-mark.in { border: 0; background: var(--green); }
+.roster-row.fresh { animation: rosterFresh 6s cubic-bezier(.2,.8,.2,1) both; }
+.roster-row.fresh .roster-mark, .roster-latest .roster-mark.in { animation: rosterTick .5s cubic-bezier(.3,1.6,.5,1) both; }
+.roster-row.fresh .roster-mark path, .roster-latest .roster-mark.in path { stroke-dasharray: 24; stroke-dashoffset: 24; animation: rosterDraw .35s .18s ease-out forwards; }
+@keyframes rosterLatestIn { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
+@keyframes rosterFresh { 0% { background: #d4eddf; box-shadow: inset 3px 0 0 var(--green); } 60% { background: #e8f5ee; box-shadow: inset 3px 0 0 var(--green); } 100% { background: white; box-shadow: inset 3px 0 0 transparent; } }
+@keyframes rosterTick { from { opacity: 0; transform: scale(.3); } to { opacity: 1; transform: none; } }
+@keyframes rosterDraw { to { stroke-dashoffset: 0; } }
+@media(prefers-reduced-motion: reduce) { .roster *, .roster-latest { animation: none !important; transition: none !important; } .roster-mark path { stroke-dashoffset: 0 !important; } }
+@media(max-width:560px) { .roster-latest { grid-template-columns: auto minmax(0,1fr); } .roster-latest time { grid-column: 2; font-size: 18px; } }
 
 /* Production roster filters wrap with participant search on narrow screens. */
 .participant-tools { flex-wrap: wrap; align-items: end; }
