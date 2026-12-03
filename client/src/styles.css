@@ -725,6 +725,16 @@ dialog.training-attendance-dialog[data-closing]::backdrop { animation: attendanc
 .evaluation-qr { border-color: #e6d3d4; background: linear-gradient(#fbf6f6, white 140px); }
 .evaluation-qr h3 svg { color: var(--red); }
 .evaluation-qr small { color: var(--subtle); }
+.evaluation-state { margin-left: auto; padding: 3px 9px; border-radius: var(--r-pill); color: var(--green); background: var(--green-light); font-size: var(--fs-xs); font-weight: 800; animation: evaluationStateIn .4s cubic-bezier(.3,1.5,.5,1) both; }
+.evaluation-state.early { color: #8a4b0f; background: #fff1dc; }
+.evaluation-early { margin: 4px 0 12px; }
+.evaluation-early-start { width: 100%; }
+.evaluation-early-confirm { padding: 14px; border: 1px solid #ecd3b0; border-radius: var(--r-md); background: #fff8ee; animation: evaluationConfirmIn .28s cubic-bezier(.2,.8,.2,1) both; transform-origin: top; }
+.evaluation-early-confirm p { margin: 0 0 10px; font-size: var(--fs-sm); line-height: 1.55; color: #5d4a26; }
+.evaluation-early-confirm .toolbar-actions { flex-wrap: wrap; }
+@keyframes evaluationConfirmIn { from { opacity: 0; transform: translateY(-4px) scaleY(.96); } to { opacity: 1; transform: none; } }
+@keyframes evaluationStateIn { from { opacity: 0; transform: scale(.7); } to { opacity: 1; transform: none; } }
+@media(prefers-reduced-motion: reduce) { .evaluation-state, .evaluation-early-confirm { animation: none; } }
 @media(max-width:800px) { .training-attendance-grid { grid-template-columns: 1fr; } .training-attendance-dialog { padding: 20px; } }
 .roster { margin-top: 14px; }
 .roster-progress { height: 6px; margin-bottom: 16px; overflow: hidden; border-radius: var(--r-pill); background: #eeeae8; }

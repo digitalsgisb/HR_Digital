@@ -136,7 +136,9 @@ model TrainingSession {
   detailsToken String @unique @default(cuid())
   attendanceEnabled Boolean @default(false)
   attendanceToken String? @unique
-  scopeType   ScopeType            @default(CUSTOM)
+  // Set when HR opens the evaluation early (e.g. training finished ahead of plan). Null: it opens 30 minutes before dateEnd.
+  evaluationOpenedAt DateTime?
+  scopeType  ScopeType            @default(CUSTOM)
   scopeValue  String?
   notes       String?
   completions TrainingCompletion[]

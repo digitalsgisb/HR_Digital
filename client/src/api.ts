@@ -63,12 +63,13 @@ export type VehicleInput = {
   photo?: string | null;
 };
 
-export type TrainingAttendanceData = { id:string;title:string;dateStart:string;dateEnd:string|null;enabled:boolean;url:string|null;opensAt?:string;closesAt?:string;evaluationUrl?:string|null;evaluationOpensAt?:string|null;participants:Array<{id:string;employeeId:string;name:string;department:string;checkedInAt:string|null;source:string|null;status:string;hours:number}> };
+export type TrainingAttendanceData = { id:string;title:string;dateStart:string;dateEnd:string|null;enabled:boolean;url:string|null;opensAt?:string;closesAt?:string;evaluationUrl?:string|null;evaluationOpensAt?:string|null;evaluationOpenedEarly?:boolean;participants:Array<{id:string;employeeId:string;name:string;department:string;checkedInAt:string|null;source:string|null;status:string;hours:number}> };
 
 export const api = {
   identifyFleetDriver: (employeeId: string, signal?: AbortSignal) => request<{ employeeId: string; name: string }>("/api/vehicle-drivers/identify", { method: "POST", body: JSON.stringify({ employeeId }), signal }),
   getTrainingAttendance: (id:string) => request<TrainingAttendanceData>(`/api/training-sessions/${encodeURIComponent(id)}/attendance`),
   enableTrainingAttendance: (id:string,rotate=false) => request<TrainingAttendanceData>(`/api/training-sessions/${encodeURIComponent(id)}/attendance/qr`,{method:"POST",body:JSON.stringify({rotate})}),
+  openTrainingEvaluation: (id:string) => request<TrainingAttendanceData>(`/api/training-sessions/${encodeURIComponent(id)}/evaluation/open`,{method:"POST"}),
   closeTrainingAttendance: (id:string) => request<{closed:boolean}>(`/api/training-sessions/${encodeURIComponent(id)}/attendance/qr`,{method:"DELETE"}),
   trainingEmailStatus: () => request<{ enabled: boolean; ready: boolean; counts: Record<string, number>; failures: Array<{id: string; recipient: string; lastError: string | null; session: {course: {name: string}}}> }>("/api/training-email/status"),
   retryTrainingEmails: () => request<{queued: number}>("/api/training-email/retry", {method: "POST"}),

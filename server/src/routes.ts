@@ -17,9 +17,9 @@ import { parseProductionRoster } from "./production-roster.js";
 import { parseEmployeeImport } from "./importer.js";
 import { parseEmployeeEmails } from "./email-importer.js";
 import { randomBytes } from "node:crypto";
-import { enableAttendance, getAttendance, isInternalTraining } from "./attendance.js";
+import { enableAttendance, getAttendance, isInternalTraining, openEvaluationNow } from "./attendance.js";
 import { trainingPlanSchema } from "./training-plan.js";
-import { queueTrainingEmails, processTrainingEmails, trainingEmailReady, trainingEmailEnabled } from "./training-email.js";
+import { queueTrainingEmails, processTrainingEmails, trainingEmailReady, trainingEmailEnabled, ensureEvaluationEmails } from "./training-email.js";
 import { emailTestService, emailTestInput } from "./email-test.js";
 import { emailTestTemplates } from "@hr-training/shared";
 import { summarizeCourseHours, summarizeDepartmentHours, type CompletionRecordForSummary } from "./dashboard-summary.js";
@@ -297,6 +297,9 @@ export const createRouter = () => {
   // This router is served behind the workspace's existing access controls.
   const router = Router();
   router.get("/training-sessions/:id/attendance", asyncHandler(async (req,res) => { res.json(await getAttendance(routeParam(req.params.id))); }));
+  router.post("/training-sessions/:id/evaluation/open", asyncHandler(async (req,res) => { const result=await openEvaluationNow(routeParam(req.params.id)); // Queue and send the evaluation emails now rather than on the worker's next tick (the queue's lease makes overlap safe).
+    void ensureEvaluationEmails().then(()=>processTrainingEmails()).catch(()=>console.error("Early evaluation emails could not be queued. The worker will retry."));
+    res.json(result); }));
   router.post("/training-sessions/:id/attendance/qr", asyncHandler(async (req,res) => { const input=z.object({rotate:z.boolean().default(false)}).parse(req.body || {}); res.json(await enableAttendance(routeParam(req.params.id),input.rotate)); }));
   router.delete("/training-sessions/:id/attendance/qr", asyncHandler(async (req,res) => { const result=await prisma.trainingSession.updateMany({where:{id:routeParam(req.params.id),archivedAt:null},data:{attendanceEnabled:false,attendanceToken:null}}); if(!result.count) throw new HttpError(404,"Training was not found."); res.json({closed:true}); }));
   router.get("/training-email/status", asyncHandler(async (_req, res) => {

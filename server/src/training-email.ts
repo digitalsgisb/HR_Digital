@@ -36,7 +36,7 @@ const activeJobStatuses = ["PENDING", "SENDING", "FAILED"];
 // catches up past training, people added after the event and changed end dates.
 export async function ensureEvaluationEmails(db = prisma, now = new Date()) {
   const outstanding = await db.trainingCompletion.findMany({
-    where: { summarySubmittedAt: null, status: { in: ["REQUIRED", "COMPLETED"] }, employee: { status: "ACTIVE", email: { not: null } }, session: { archivedAt: null, dateEnd: { lte: new Date(now.getTime() + EVALUATION_OPENS_BEFORE_END_MS) } } },
+    where: { summarySubmittedAt: null, status: { in: ["REQUIRED", "COMPLETED"] }, employee: { status: "ACTIVE", email: { not: null } }, session: { archivedAt: null, dateEnd: { not: null }, OR: [{ dateEnd: { lte: new Date(now.getTime() + EVALUATION_OPENS_BEFORE_END_MS) } }, { evaluationOpenedAt: { lte: now } }] } },
     select: { sessionId: true, employeeId: true, status: true, employee: { select: { email: true, status: true } } }
   });
   const eligible = outstanding.filter(record => eligibleTrainingEmailRecipient(record.employee, record.status));

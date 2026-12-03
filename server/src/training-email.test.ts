@@ -212,7 +212,7 @@ test("sweep asks every non-excluded participant from 30 minutes before training 
  const db={trainingCompletion:{async findMany(args:any){where=args.where;return [completion("new"),completion("never-checked-in","REQUIRED"),completion("bad-email","REQUIRED","not-an-email"),completion("pending"),completion("cancelled"),completion("restored","COMPLETED"),completion("reminding")];}},
   trainingEmailJob:{async findMany(){return jobs;},async upsert(args:any){upserts.push(args);return {};}}} as unknown as typeof prisma;
  const queued=await ensureEvaluationEmails(db,now);
- assert.deepEqual(where.status,{in:["REQUIRED","COMPLETED"]});assert.equal(where.summarySubmittedAt,null);assert.deepEqual(where.session,{archivedAt:null,dateEnd:{lte:new Date(now.getTime()+30*60000)}});
+ assert.deepEqual(where.status,{in:["REQUIRED","COMPLETED"]});assert.equal(where.summarySubmittedAt,null);assert.deepEqual(where.session,{archivedAt:null,dateEnd:{not:null},OR:[{dateEnd:{lte:new Date(now.getTime()+30*60000)}},{evaluationOpenedAt:{lte:now}}]});
  assert.equal(queued,4);
  const byEmployee=Object.fromEntries(upserts.map(u=>[u.where.sessionId_employeeId_kind.employeeId,u]));
  assert.deepEqual(Object.keys(byEmployee).sort(),["cancelled","never-checked-in","new","restored"]);

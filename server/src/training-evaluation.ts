@@ -8,7 +8,11 @@ export type EvaluationField = { key: string; label: string; options?: string[]; 
 export const EVALUATION_COMPANY = "Sugihara Grand Industries Sdn Bhd";
 /** Evaluations open (emails go out, the form and evaluation QR accept answers) 30 minutes before training ends. */
 export const EVALUATION_OPENS_BEFORE_END_MS = 30 * 60000;
-export const evaluationOpensAt = (end: Date) => new Date(end.getTime() - EVALUATION_OPENS_BEFORE_END_MS);
+/** 30 minutes before the end, or earlier if HR opened it early (`openedAt`). */
+export const evaluationOpensAt = (end: Date, openedAt?: Date | null) => {
+  const planned = new Date(end.getTime() - EVALUATION_OPENS_BEFORE_END_MS);
+  return openedAt && openedAt < planned ? openedAt : planned;
+};
 const yesNo = ["Yes", "No"], ratings = ["1", "2", "3", "4"];
 const rating = (key: string, label: string, scale: string[]): EvaluationField => ({ key, label, options: ratings, kind: "rating", scale });
 export const participantFields: EvaluationField[] = [

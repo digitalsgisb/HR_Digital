@@ -53,6 +53,10 @@ export function TrainingAttendance({ sessionId, onRefresh, open: openProp, onOpe
   const closeCheckIn = () => { const before=data; setError(""); requestVersion.current++;
     void optimistic(()=>{ setData(current=>current&&{...current,enabled:false,url:null}); return ()=>setData(before); },()=>api.closeTrainingAttendance(sessionId)).then(result=>{ if(result.ok){ void load(); onRefresh(); } else setError(`Check-in is still open. ${errorText(result.error,"Please try again.")}`); });
   };
+  // Open the evaluation early: shown as open at once, put back if the server refuses.
+  const openEvaluation = () => { const before=data; setError(""); requestVersion.current++;
+    void optimistic(()=>{ setData(current=>current&&{...current,evaluationOpensAt:new Date().toISOString(),evaluationOpenedEarly:true}); return ()=>setData(before); },()=>api.openTrainingEvaluation(sessionId)).then(result=>{ if(result.ok){ setData(result.value); onRefresh(); } else setError(`The evaluation is still closed. ${errorText(result.error,"Please try again.")}`); });
+  };
   // Regenerate: the old QR is cleared at once (it stops working the moment HR asks), and comes back if the save fails.
   const update = async (action:"enable"|"rotate"|"close") => {
     if(action==="close") return closeCheckIn();
@@ -96,7 +100,7 @@ export function TrainingAttendance({ sessionId, onRefresh, open: openProp, onOpe
     {shown&&<><p>{when(shown.dateStart)} – {when(shown.dateEnd)} · Malaysia time</p><div className="training-attendance-grid">
       <div className="attendance-side">
         <section className="attendance-qr"><h3>Trainee check-in</h3>{checkInQr}</section>
-        {syncing ? <section className="attendance-qr evaluation-qr"><h3>Training evaluation</h3>{qrSkeleton("Getting the evaluation QR code…")}</section> : <EvaluationQr sessionId={sessionId} title={shown.title} url={shown.evaluationUrl} opensAt={shown.evaluationOpensAt}/>}
+        {syncing ? <section className="attendance-qr evaluation-qr"><h3>Training evaluation</h3>{qrSkeleton("Getting the evaluation QR code…")}</section> : <EvaluationQr sessionId={sessionId} title={shown.title} url={shown.evaluationUrl} opensAt={shown.evaluationOpensAt} openedEarly={shown.evaluationOpenedEarly} onOpenNow={openEvaluation}/>}
       </div>
       <section>
         <div className="attendee-heading"><strong>{shown.participants.filter(person=>person.checkedInAt).length} / {shown.participants.length} checked in</strong><button className={`button button-secondary attendance-refresh${refreshing ? " is-refreshing" : ""}`} onClick={()=>void load()}><RefreshCw size={15} aria-hidden="true"/>Refresh attendance</button></div>

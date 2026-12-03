@@ -110,3 +110,25 @@ test("evaluation QR opens 30 minutes before the end and sends people to their ow
     const script=await (await fetch(origin+"/training/evaluate/client.js")).text();assert.match(script,/dataset\.lookup/);assert.match(script,/location\.assign/);
   } finally {await new Promise<void>(resolve=>server.close(()=>resolve()));fixture.restore();}
 });
+
+test("HR can open the evaluation early; the form, QR and email sweep follow it", async () => {
+  const fixture=installTrainingFixture(); const server=createApp({ auth: false }).listen(0,"127.0.0.1");
+  await new Promise<void>(resolve=>server.once("listening",resolve));
+  try {
+    const address=server.address();assert.ok(address&&typeof address!=="string");const origin=`http://127.0.0.1:${address.port}`;
+    const now=new Date();
+    const planned=await fetch(origin+"/api/training-plans",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title:"QA Early",category:"Safety",dateStart:new Date(now.getTime()-60*60000).toISOString(),dateEnd:new Date(now.getTime()+3*3600000).toISOString(),trainerName:"QA",venue:"QA Room",capacity:2,deliveryMethod:"Internal training / OJT",notifyParticipants:false,participantEmployeeIds:fixture.employees.map(person=>person.id)})});
+    const session=await planned.json() as any;
+    const before=await (await fetch(origin+`/api/training-sessions/${session.id}/attendance`)).json() as any;
+    assert.equal(before.evaluationOpenedEarly,false);assert.ok(new Date(before.evaluationOpensAt).getTime()>Date.now());
+    const path=new URL(before.evaluationUrl).pathname;
+    assert.equal((await fetch(origin+path+"/lookup?employeeId=qa-")).status,409);
+    const opened=await fetch(origin+`/api/training-sessions/${session.id}/evaluation/open`,{method:"POST"});assert.equal(opened.status,200);
+    const after=await opened.json() as any;
+    assert.equal(after.evaluationOpenedEarly,true);assert.ok(new Date(after.evaluationOpensAt).getTime()<=Date.now());
+    assert.equal(new Date(after.dateEnd).getTime(),new Date(before.dateEnd).getTime(),"the training's end time is unchanged");
+    assert.equal((await fetch(origin+path+"/lookup?employeeId=qa-")).status,200);
+    const again=await (await fetch(origin+`/api/training-sessions/${session.id}/evaluation/open`,{method:"POST"})).json() as any;
+    assert.equal(again.evaluationOpensAt,after.evaluationOpensAt,"opening twice keeps the first time");
+  } finally {await new Promise<void>(resolve=>server.close(()=>resolve()));fixture.restore();}
+});

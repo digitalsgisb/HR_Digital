@@ -24,8 +24,18 @@ export async function getAttendance(sessionId: string) {
   const window = session.dateEnd ? attendanceWindow(session) : null;
   return { id: session.id, title: session.course.name, dateStart: session.dateStart, dateEnd: session.dateEnd, enabled: session.attendanceEnabled,
     url: session.attendanceEnabled && session.attendanceToken ? attendanceUrl(session.attendanceToken) : null, ...window,
-    evaluationUrl: session.dateEnd ? evaluationEntryUrl(session.detailsToken) : null, evaluationOpensAt: session.dateEnd ? evaluationOpensAt(session.dateEnd) : null,
+    evaluationUrl: session.dateEnd ? evaluationEntryUrl(session.detailsToken) : null, evaluationOpensAt: session.dateEnd ? evaluationOpensAt(session.dateEnd, session.evaluationOpenedAt) : null, evaluationOpenedEarly: !!session.evaluationOpenedAt,
     participants: session.completions.map(record => ({ id: record.id, employeeId: record.employee.employeeId, name: record.employee.name || record.employee.employeeId, department: record.employee.department.name, checkedInAt: record.checkedInAt, source: record.attendanceSource, status: record.status, hours: record.hours })) };
+}
+
+/** HR's "Open evaluation now": opens the form, the evaluation QR and the emails straight away. Repeat calls keep the first time. */
+export async function openEvaluationNow(sessionId: string, now = new Date()) {
+  const session = await prisma.trainingSession.findFirst({ where: { id: sessionId, archivedAt: null } });
+  if (!session) throw new AttendanceError(404, "Training was not found.");
+  if (!session.dateEnd) throw new AttendanceError(400, "Set an end time for this training before opening its evaluation.");
+  if (!session.evaluationOpenedAt && evaluationOpensAt(session.dateEnd) > now)
+    await prisma.trainingSession.updateMany({ where: { id: sessionId, archivedAt: null, evaluationOpenedAt: null }, data: { evaluationOpenedAt: now } });
+  return getAttendance(sessionId);
 }
 
 export async function enableAttendance(sessionId: string, rotate = false) {

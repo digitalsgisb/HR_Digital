@@ -21,7 +21,7 @@ export async function evaluationEntrySession(token: string) {
   const session = await prisma.trainingSession.findFirst({ where: { detailsToken: token, archivedAt: null }, include: { course: true } });
   if (!session) throw new AttendanceError(404, "This evaluation link is invalid. Please ask HR for the current QR code.");
   if (!session.dateEnd) throw new AttendanceError(409, "This training has no end time yet, so its evaluation can't open. Please contact HR.");
-  return { session, opensAt: evaluationOpensAt(session.dateEnd), dueAt: new Date(session.dateEnd.getTime() + 7 * 86400000) };
+  return { session, opensAt: evaluationOpensAt(session.dateEnd, session.evaluationOpenedAt), dueAt: new Date(session.dateEnd.getTime() + 7 * 86400000) };
 }
 
 async function openSession(token: string, now = new Date()) {
