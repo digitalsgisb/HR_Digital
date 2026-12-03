@@ -191,6 +191,19 @@ details.eval-section>summary::-webkit-details-marker{display:none}details.eval-s
 details.eval-section>summary::after{content:"Show";font-size:13px;font-weight:650;color:var(--brand)}details.eval-section[open]>summary::after{content:"Hide"}
 @media(max-width:760px){.eval-record{grid-template-columns:repeat(2,minmax(0,1fr))}.eval-section{padding:4px 18px 6px;border-radius:16px}.choice-pair{grid-template-columns:repeat(2,minmax(0,1fr))}.star svg{width:44px;height:44px}.eval-bar{flex-direction:column;align-items:stretch;gap:10px}.eval-actions{display:grid;grid-template-columns:1fr 1.4fr}.eval-actions button{padding:13px 10px}.eval-form .q-follow{margin-left:6px;padding-left:16px}.answer-list dd{margin-left:0}}
 .eval-preview{border:0;padding:0;margin:0;min-width:0}
-@media(prefers-reduced-motion:reduce){.q-follow.is-new{animation:none}}`;
+.eval-meter i{transition:width .5s cubic-bezier(.2,.8,.2,1),background-color .3s}
+.eval-actions button{position:relative;transition:background-color .22s,border-color .22s,color .22s,transform .12s}
+.eval-actions button:active:not(:disabled){transform:scale(.97)}
+.eval-actions button[data-state=done],.eval-actions button[data-state=done]:disabled{background:var(--success);border-color:var(--success);color:#fff;opacity:1;cursor:default}
+.eval-actions button[data-state=done]::before{content:"";width:16px;height:16px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12 4 4L19 6'/%3E%3C/svg%3E") center/16px no-repeat;animation:check-pop .32s cubic-bezier(.3,1.6,.5,1)}
+.eval-form #message:not(:empty){animation:eval-message-in .28s cubic-bezier(.2,.8,.2,1)}
+.eval-form{transition:opacity .24s ease,transform .24s ease}
+.eval-form.is-leaving{opacity:0;transform:translateY(10px)}
+.eval-done-live{animation:receipt-in .38s cubic-bezier(.2,.8,.2,1)}
+.eval-done-live .eval-done-mark{animation:check-pop .45s .08s cubic-bezier(.3,1.6,.5,1) both}
+.eval-done-live:focus{outline:0}
+.eval-form .q{transition:border-color .25s,padding .25s,margin .25s}
+@keyframes eval-message-in{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.q-follow.is-new{animation:none}.eval-actions button,.eval-actions button::before,.eval-form,.eval-form #message,.eval-done-live,.eval-done-live .eval-done-mark,.eval-meter i,.eval-form .q{animation:none!important;transition:none!important}}`;
 
 export const publicTrainingStyleVersion=createHash("sha256").update(publicTrainingStyles).digest("hex").slice(0,12);

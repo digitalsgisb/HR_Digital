@@ -156,37 +156,78 @@ function renderFiles() {
 fileList?.addEventListener('click', e => { const i = e.target.dataset?.removeSaved; if (i === undefined) return; saved.splice(Number(i), 1); renderFiles(); });
 fileInput?.addEventListener('change', renderFiles);
 
+const reduceMotion = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+const pause = ms => new Promise(resolve => setTimeout(resolve, reduceMotion ? 0 : ms));
+async function collect(submit) {
+  const raw = new FormData(form), data = {};
+  for (const key of ['learning', 'application', 'feedback', 'notes']) if (raw.has(key)) data[key] = raw.get(key);
+  if (fileInput) {
+    const attachments = saved.slice(), files = [...fileInput.files];
+    if (attachments.length + files.length > 3) throw Error('Attach up to three files.');
+    for (const file of files) {
+      if (file.size > 2000000) throw Error(file.name + ' is larger than 2 MB.');
+      attachments.push({ name: file.name, data: await new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = reject; reader.readAsDataURL(file); }) });
+    }
+    data.attachments = attachments;
+  }
+  data.evaluation = values();
+  data.submit = submit;
+  return data;
+}
+
+// Optimistic: a draft shows as saved at once and the page stays put; a submission
+// shows as received at once. Either is rolled back with the reason if the save fails.
+let saving = false;
 form.addEventListener('submit', async event => {
   event.preventDefault();
-  const submit = event.submitter?.value === 'submit';
+  if (saving) return;
+  const button = event.submitter || form.querySelector('button[value=draft]'), submit = button.value === 'submit', label = button.textContent;
   if (submit) {
     const missing = [...form.querySelectorAll('.q[data-required]')].filter(b => !b.hidden && !answered(b));
     missing.forEach(b => b.classList.add('is-missing'));
-    if (missing.length) { say('Answer the ' + (missing.length === 1 ? 'highlighted question' : missing.length + ' highlighted questions') + ' before submitting. You can save a draft at any time.', 'error'); missing[0].scrollIntoView({ behavior: 'smooth', block: 'center' }); missing[0].querySelector('input,textarea')?.focus({ preventScroll: true }); return; }
+    if (missing.length) { say('Answer the ' + (missing.length === 1 ? 'highlighted question' : missing.length + ' highlighted questions') + ' before submitting. You can save a draft at any time.', 'error'); missing[0].scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'center' }); missing[0].querySelector('input,textarea')?.focus({ preventScroll: true }); return; }
   }
+  let data;
+  try { data = await collect(submit); } catch (e) { say(e.message || 'Check the attached files and try again.', 'error'); return; }
+  saving = true;
   const buttons = [...form.querySelectorAll('button[type=submit]')];
   buttons.forEach(b => { b.disabled = true; });
-  say(submit ? 'Submitting…' : 'Saving draft…');
+  button.dataset.state = 'done'; button.textContent = submit ? 'Submitted' : 'Draft saved';
+  let receipt = null;
+  if (submit) {
+    say('');
+    receipt = document.createElement('div');
+    receipt.className = 'eval-done eval-done-live'; receipt.setAttribute('role', 'status'); receipt.tabIndex = -1;
+    receipt.innerHTML = '<span class="eval-done-mark" aria-hidden="true"></span><div><h2></h2><p></p></div>';
+    receipt.querySelector('h2').textContent = 'Evaluation submitted. Thank you!';
+    receipt.querySelector('p').textContent = 'Saving your answers to HR…';
+  } else say('Draft saved. Open the same link any time to carry on.', 'success');
+  const request = fetch(location.pathname, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) })
+    .then(async response => { const result = await response.json().catch(() => ({})); if (!response.ok) throw Error(result.message || 'Could not save.'); return result; });
+  if (receipt) {
+    await pause(320);
+    form.classList.add('is-leaving');
+    await pause(240);
+    form.hidden = true; form.before(receipt);
+    receipt.focus({ preventScroll: true }); receipt.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'center' });
+  }
   try {
-    const raw = new FormData(form), data = {};
-    for (const key of ['learning', 'application', 'feedback', 'notes']) if (raw.has(key)) data[key] = raw.get(key);
-    if (fileInput) {
-      const attachments = saved.slice(), files = [...fileInput.files];
-      if (attachments.length + files.length > 3) throw Error('Attach up to three files.');
-      for (const file of files) {
-        if (file.size > 2000000) throw Error(file.name + ' is larger than 2 MB.');
-        attachments.push({ name: file.name, data: await new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = reject; reader.readAsDataURL(file); }) });
-      }
-      data.attachments = attachments;
+    const result = await request;
+    if (fileInput) { saved = data.attachments || saved; fileInput.value = ''; renderFiles(); }
+    if (receipt) {
+      receipt.querySelector('p').textContent = (result.message || 'Received.') + ' Opening your answers…';
+      await pause(1100);
+      location.replace(location.pathname);
+      return;
     }
-    data.evaluation = values();
-    data.submit = submit;
-    const response = await fetch(location.pathname, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
-    const result = await response.json();
-    if (!response.ok) throw Error(result.message || 'Could not save.');
-    location.href = location.pathname + (submit ? '' : '?saved=draft');
+    setTimeout(() => { if (button.dataset.state === 'done') { delete button.dataset.state; button.textContent = label; } }, 1800);
   } catch (e) {
-    say(e.message || 'Could not save. Check your connection and try again.', 'error');
+    if (receipt) { receipt.remove(); form.hidden = false; form.classList.remove('is-leaving'); }
+    delete button.dataset.state; button.textContent = label;
+    say((e && e.message) || 'Could not save. Check your connection and try again.', 'error');
+    output.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'center' });
+  } finally {
+    saving = false;
     buttons.forEach(b => { b.disabled = false; });
   }
 });
