@@ -7,8 +7,11 @@ import { AttendanceRoster } from "./AttendanceRoster";
 import { EvaluationQr } from "./EvaluationQr";
 
 const when = (value: string | null | undefined) => value ? new Date(value).toLocaleString("en-MY", { timeZone:"Asia/Kuala_Lumpur", dateStyle:"medium", timeStyle:"short" }) : "—";
-export function TrainingAttendance({ sessionId, onRefresh }: { sessionId: string; onRefresh: () => void }) {
-  const [open,setOpen] = useState(false);
+/** Pass `open` / `onOpenChange` to open the window from elsewhere too (e.g. pressing a training card). */
+export function TrainingAttendance({ sessionId, onRefresh, open: openProp, onOpenChange }: { sessionId: string; onRefresh: () => void; open?: boolean; onOpenChange?: (open: boolean) => void }) {
+  const [ownOpen,setOwnOpen] = useState(false);
+  const open = openProp ?? ownOpen;
+  const setOpen = (value: boolean) => { if (onOpenChange) onOpenChange(value); else setOwnOpen(value); };
   const [data,setData] = useState<TrainingAttendanceData>();
   const [image,setImage] = useState("");
   const [error,setError] = useState("");

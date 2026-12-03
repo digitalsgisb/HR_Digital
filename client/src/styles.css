@@ -1432,6 +1432,14 @@ body.fleet-access-mode { min-height: 100svh; overflow: visible; }
 .training-card-bar b { background: var(--success); }
 .training-card-actions { grid-column: 1 / -1; align-self: end; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; padding: 12px 0 14px; border-top: 1px solid var(--line); }
 .training-card-actions .button { min-height: 36px; }
+.training-card-pressable { position: relative; cursor: pointer; transition: transform .22s cubic-bezier(.2,.8,.2,1), box-shadow .22s cubic-bezier(.2,.8,.2,1), border-color .22s ease; }
+.training-card-pressable:hover { transform: translateY(-2px); border-color: var(--line-strong, #cfc8c4); box-shadow: 0 14px 30px -22px rgb(23 24 26 / .45); }
+.training-card-pressable:active { transform: translateY(0) scale(.992); transition-duration: .1s; }
+.training-card-pressable:has(.training-card-open:focus-visible) { outline: 3px solid #8d202759; outline-offset: 2px; }
+.training-card-open { all: unset; cursor: pointer; }
+.training-card-open::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.training-card-pressable .training-card-actions { position: relative; z-index: 1; }
+@media(prefers-reduced-motion: reduce) { .training-card-pressable, .training-card-pressable:hover, .training-card-pressable:active { transform: none; transition: none; } }
 .manage-training-dialog { width: min(820px, 100%); }
 .manage-training-dialog:focus { outline: none; }
 .manage-training-tabs { position: sticky; top: 66px; z-index: 2; display: flex; gap: 4px; padding: 0 19px; border-bottom: 1px solid var(--line); background: var(--panel); }

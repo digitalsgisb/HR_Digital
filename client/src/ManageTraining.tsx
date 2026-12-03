@@ -76,11 +76,14 @@ function TrainingCard({ session, phase, now, onManage, onRefresh }: { session: C
   const people = session.attendees.filter(inTraining);
   const checkedIn = people.filter(person => person.checkedInAt).length;
   const capacity = Math.max(session.capacity, people.length, 1);
-  return <article className={`training-card ${phase}`}>
+  const [attendanceOpen, setAttendanceOpen] = useState(false);
+  // The title button stretches over the whole card, so pressing anywhere on it
+  // opens attendance; the footer buttons sit above it and keep their own actions.
+  return <article className={`training-card training-card-pressable ${phase}`}>
     <div className="training-card-date" aria-hidden="true"><span>{dayPart(session.date, { month: "short" })}</span><strong>{dayPart(session.date, { day: "numeric" })}</strong><span>{dayPart(session.date, { weekday: "short" })}</span></div>
     <div className="training-card-body">
       <p className="training-card-when"><span className="training-card-dot" />{relative(session, phase, now)}, {timeRange(session)}</p>
-      <h3>{session.title}</h3>
+      <h3><button type="button" className="training-card-open" onClick={() => setAttendanceOpen(true)} aria-label={`${session.title}: open attendance and QR codes`}>{session.title}</button></h3>
       <p className="training-card-meta"><MapPin size={14} />{session.venue || "No venue set"}{session.trainer ? `, with ${session.trainer}` : ""}</p>
       <div className="training-card-seats">
         <div className="training-card-bar" role="img" aria-label={`${people.length} of ${session.capacity} seats filled, ${checkedIn} checked in`}><i style={{ width: `${(people.length / capacity) * 100}%` }} /><b style={{ width: `${(checkedIn / capacity) * 100}%` }} /></div>
@@ -90,7 +93,7 @@ function TrainingCard({ session, phase, now, onManage, onRefresh }: { session: C
     </div>
     <footer className="training-card-actions">
       <button type="button" className="button button-primary" onClick={onManage}><Settings2 size={15} />Manage</button>
-      <TrainingAttendance sessionId={session.id} onRefresh={onRefresh} />
+      <TrainingAttendance sessionId={session.id} onRefresh={onRefresh} open={attendanceOpen} onOpenChange={setAttendanceOpen} />
     </footer>
   </article>;
 }
