@@ -33,7 +33,7 @@ test("internal/OJT QR check-in is private, repeatable, closes correctly, and cou
     const page=await fetch(origin+guestPath);const html=await page.text();assert.equal(page.status,200);
     assert.match(html,/\/training\/portal.css\?v=[a-f0-9]+/);assert.match(html,/data:image\/png;base64/);assert.match(html,/Employee ID/);assert.match(html,/Full name/);assert.doesNotMatch(html,/QA Without Email|qa@example.test|Primary navigation/);
     assert.match(page.headers.get("cache-control")||"",/no-store/);
-    const script=await fetch(origin+"/attendance/client.js");const clientScript=await script.text();assert.match(clientScript,/Register|Saving attendance/);
+    const script=await fetch(origin+"/attendance/client.js");const clientScript=await script.text();assert.match(clientScript,/Submitted|Attendance received/);
     const input={employeeId:"qa-002",name:"qa without email",confirmed:true};
     assert.equal((await post(guestPath+"/check-in",{...input,name:"Wrong person"})).status,400);
     assert.equal((await post(guestPath+"/check-in",{...input,employeeId:"not-assigned"})).status,400);
@@ -43,12 +43,12 @@ test("internal/OJT QR check-in is private, repeatable, closes correctly, and cou
     // Execute the exact served form script against the running API as well as
     // checking raw requests. This verifies receipt rendering and duplicate UX.
     let submit: ((event: {preventDefault:()=>void})=>Promise<void>) | undefined;
-    const button={disabled:false};
+    const button={disabled:false,textContent:"Submit attendance",dataset:{} as Record<string,string>};
     const output={textContent:"",dataset:{} as Record<string,string>,focus:()=>{}};
     const form={action:origin+guestPath+"/check-in",hidden:false,reportValidity:()=>true,querySelector:()=>button,elements:{employeeId:{value:input.employeeId},name:{value:input.name},confirmed:{checked:true}},addEventListener:(_name:string,callback:typeof submit)=>{submit=callback;}};
     new Function("document","fetch","Intl",clientScript)({querySelector:(selector:string)=>selector==="form"?form:output},fetch,Intl);
     assert.ok(submit);await submit({preventDefault:()=>{}});
-    assert.equal(form.hidden,true);assert.equal(output.dataset.state,"success");assert.match(output.textContent,/already registered/);assert.match(output.textContent,/QA Without Email/);assert.ok(output.textContent.includes("\n"));
+    assert.equal(form.hidden,true);assert.equal(output.dataset.state,"success");assert.equal(output.dataset.pending,undefined);assert.equal(button.dataset.state,"done");assert.match(output.textContent,/already received/);assert.match(output.textContent,/QA Without Email/);assert.ok(output.textContent.includes("\n"));
     details=await (await fetch(origin+hrPath)).json() as any;
     assert.equal(details.participants.filter((person:any)=>person.checkedInAt).length,1);
     assert.equal(details.participants.find((person:any)=>person.employeeId==="QA-002").status,"REQUIRED");
@@ -70,4 +70,22 @@ test("internal/OJT QR check-in is private, repeatable, closes correctly, and cou
     assert.equal((await fetch(origin+"/attendance/invalid")).status,404);
     assert.equal((await fetch(origin+"/attendance/unmatched/route")).status,404);
   } finally {await new Promise<void>(resolve=>server.close(()=>resolve()));fixture.restore();env.emailTransport=previous;}
+});
+
+test("guest check-in suggests names only from this training's list", async () => {
+  const fixture=installTrainingFixture(); const server=createApp({ auth: false }).listen(0,"127.0.0.1");
+  await new Promise<void>(resolve=>server.once("listening",resolve));
+  try {
+    const address=server.address();assert.ok(address&&typeof address!=="string");const origin=`http://127.0.0.1:${address.port}`;
+    const now=new Date(),start=new Date(now.getTime()-10*60000),end=new Date(now.getTime()+50*60000);
+    const planned=await fetch(origin+"/api/training-plans",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title:"QA Lookup",category:"Safety",dateStart:start.toISOString(),dateEnd:end.toISOString(),trainerName:"QA",venue:"QA Room",capacity:2,deliveryMethod:"Internal training / OJT",notifyParticipants:false,participantEmployeeIds:[fixture.employees[1]!.id]})});
+    const session=await planned.json() as any;const guestPath=`/attendance/${session.attendanceToken}`;
+    const html=await (await fetch(origin+guestPath)).text();assert.match(html,/role="combobox"/);assert.match(html,/Check in for this training/);assert.ok(html.includes("records attendance for <strong>QA Training</strong> on "));assert.match(html,/id-suggestions/);
+    const lookup=async(q:string)=>fetch(origin+guestPath+"/lookup?employeeId="+encodeURIComponent(q));
+    assert.equal((await lookup("qa")).status,400);
+    const found=await (await lookup("qa-")).json() as any;
+    assert.deepEqual(found.matches,[{employeeId:"QA-002",name:"QA Without Email",checkedIn:false}]);
+    assert.deepEqual((await (await lookup("qa-001")).json() as any).matches,[]);
+    assert.equal((await fetch(origin+"/attendance/"+"x".repeat(32)+"/lookup?employeeId=qa-002")).status,404);
+  } finally {await new Promise<void>(resolve=>server.close(()=>resolve()));fixture.restore();}
 });

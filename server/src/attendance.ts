@@ -50,15 +50,15 @@ export async function registerAttendance(token: string, input: z.infer<typeof ch
     const record = await tx.trainingCompletion.findFirst({ where: { sessionId: session.id, employee: { employeeId: { equals: input.employeeId, mode: "insensitive" }, status: "ACTIVE" } }, include: { employee: true } });
     if (!record || !record.employee.name || normalizeAttendanceName(record.employee.name) !== normalizeAttendanceName(input.name)) throw new AttendanceError(400, "Employee ID and name must match a participant selected for this training. Please check your details or contact HR.");
     if (!["REQUIRED", "COMPLETED"].includes(record.status)) throw new AttendanceError(409, "Please ask HR to review your attendance status for this training.");
-    if (record.checkedInAt) return { message: "Your attendance is already registered.", checkedInAt: record.checkedInAt, name: record.employee.name, training: session.course.name };
+    if (record.checkedInAt) return { message: "Your attendance is already received.", checkedInAt: record.checkedInAt, name: record.employee.name, training: session.course.name };
     const ended = session.dateEnd! <= now && record.status === "REQUIRED";
     const result = await tx.trainingCompletion.updateMany({ where: { id: record.id, checkedInAt: null, status: { in: ["REQUIRED", "COMPLETED"] }, employee: { status: "ACTIVE" }, session: { archivedAt: null, attendanceEnabled: true, attendanceToken: token, dateStart: { lte: new Date(now.getTime() + 30 * 60000) }, dateEnd: { gte: new Date(now.getTime() - 2 * 3600000) } } }, data: { checkedInAt: now, attendanceSource: "QR", ...(ended ? { status: "COMPLETED", hours: sessionHours(session.dateStart, session.dateEnd!), completedAt: session.dateEnd } : {}) } });
     if (!result.count) {
       const saved = await tx.trainingCompletion.findUnique({ where: { id: record.id } });
-      if (saved?.checkedInAt) return { message: "Your attendance is already registered.", checkedInAt: saved.checkedInAt, name: record.employee.name, training: session.course.name };
+      if (saved?.checkedInAt) return { message: "Your attendance is already received.", checkedInAt: saved.checkedInAt, name: record.employee.name, training: session.course.name };
       throw new AttendanceError(409, "This attendance link has changed. Please scan the latest QR code from HR.");
     }
-    return { message: "Attendance registered. Thank you!", checkedInAt: now, name: record.employee.name, training: session.course.name };
+    return { message: "Attendance received. Thank you!", checkedInAt: now, name: record.employee.name, training: session.course.name };
   });
 }
 
@@ -75,4 +75,21 @@ export function startAttendanceWorker() {
   let busy = false;
   const tick = async () => { if (busy) return; busy = true; try { await finalizeTrainingAttendance(); } catch { console.error("Training attendance could not be finalized. Check database connectivity and schema."); } finally { busy = false; } };
   const timer = setInterval(() => { void tick(); }, 60000); timer.unref(); void tick();
+}
+
+// Check-in helper for the guest form: once someone has typed at least three
+// characters of an employee ID, offer the matching people on this training's
+// list only, so they can pick their own name instead of retyping it.
+export const participantLookupSchema = z.string().trim().min(3).max(100);
+export async function lookupAttendanceParticipants(token: string, query: string, now = new Date()) {
+  const { session, opensAt } = await publicAttendanceSession(token, now);
+  if (now < opensAt) throw new AttendanceError(409, "Check-in opens 30 minutes before training starts.");
+  const prefix = participantLookupSchema.parse(query).toLocaleUpperCase("en");
+  const records = await prisma.trainingCompletion.findMany({ where: { sessionId: session.id }, include: { employee: true } });
+  const matches = records
+    .filter(record => ["REQUIRED", "COMPLETED"].includes(record.status) && record.employee.status === "ACTIVE" && record.employee.name && record.employee.employeeId.toLocaleUpperCase("en").startsWith(prefix))
+    .sort((a, b) => a.employee.employeeId.localeCompare(b.employee.employeeId))
+    .slice(0, 6)
+    .map(record => ({ employeeId: record.employee.employeeId, name: record.employee.name!, checkedIn: !!record.checkedInAt }));
+  return { matches };
 }
