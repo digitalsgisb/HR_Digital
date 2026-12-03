@@ -1,18 +1,20 @@
 import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
-import { createPortal } from "react-dom";
-import { CalendarPlus, Check, CircleAlert, MapPin, Search, Settings2, Undo2, UserMinus, UserPlus, UsersRound, X } from "lucide-react";
+import { ArrowLeft, CalendarPlus, Check, CircleAlert, ClipboardCheck, MapPin, QrCode, RefreshCw, Search, Settings2, Undo2, UserMinus, UserPlus, UsersRound, X } from "lucide-react";
 import { api } from "./api";
 import { workflowRequest } from "./FleetAccess";
 import { errorText, optimistic } from "./optimistic";
 import { useOrganizationFilter } from "./OrganizationFilters";
-import { TrainingAttendance } from "./TrainingAttendance";
+import { AttendanceRoster } from "./AttendanceRoster";
+import { EvaluationQr } from "./EvaluationQr";
+import { EvaluationTracker, inEvaluation } from "./EvaluationTracker";
+import { CheckInQr, qrSkeleton, useTrainingAttendance, when } from "./TrainingAttendance";
 import { TrainingDeleteButton } from "./TrainingDeleteButton";
 import type { CalendarSession, TrainingAttendee } from "./portal-data";
 import type { Employee } from "./types";
 
 type Notify = (message: string, tone?: "success" | "error") => void;
 type Phase = "running" | "upcoming" | "ended";
-type Tab = "people" | "details";
+type Tab = "attendance" | "evaluation" | "people" | "details";
 
 const DAY = 86400000;
 const categories = ["Compliance", "Safety", "System", "Development"];
@@ -33,13 +35,26 @@ const relative = (s: CalendarSession, phase: Phase, now = new Date()) => {
 const timeRange = (s: CalendarSession) => s.endTime ? `${s.time}–${s.endTime}` : s.time;
 const checkInTime = (iso: string) => new Intl.DateTimeFormat("en-MY", { timeZone: "Asia/Kuala_Lumpur", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(iso));
 
-/** Trainings as cards. Each opens a panel where HR edits details and adds or removes people. */
+/** Trainings as cards. Each opens its own page: attendance, evaluations, people and details. */
 export function ManageTraining({ sessions, setSessions, showNotice, onDelete, onRefresh }: {
   sessions: CalendarSession[]; setSessions: Dispatch<SetStateAction<CalendarSession[]>>; showNotice: Notify; onDelete: (id: string) => Promise<void>; onRefresh: () => void;
 }) {
   const [query, setQuery] = useState("");
   const [show, setShow] = useState<Phase | "all">("all");
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [opened, setOpened] = useState<{ id: string; tab: Tab } | null>(null);
+  // The page is a history entry, so the browser's back button returns to the cards.
+  useEffect(() => {
+    const onPop = (event: PopStateEvent) => setOpened(event.state?.trainingPage ?? null);
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+  const openPage = (id: string, tab: Tab) => {
+    const page = { id, tab };
+    window.history.pushState({ ...(window.history.state ?? {}), trainingPage: page }, "");
+    setOpened(page);
+    document.querySelector(".workspace")?.scrollTo({ top: 0 });
+  };
+  const closePage = () => { if (window.history.state?.trainingPage) window.history.back(); else setOpened(null); };
   const organization = useOrganizationFilter(sessions.flatMap(session => session.attendees));
   const now = new Date();
   const phased = sessions.map(session => ({ session, phase: trainingPhase(session, now) }));
@@ -51,7 +66,9 @@ export function ManageTraining({ sessions, setSessions, showNotice, onDelete, on
     && (session.attendees.length === 0 || session.attendees.some(organization.matches)));
   const groups: Array<[Phase, string]> = [["running", "Running now"], ["upcoming", "Upcoming"], ["ended", "Ended"]];
   const ordered = (phase: Phase) => visible.filter(item => item.phase === phase).sort((a, b) => (phase === "ended" ? -1 : 1) * (startOf(a.session).getTime() - startOf(b.session).getTime()));
-  const open = sessions.find(session => session.id === openId);
+  const open = opened && sessions.find(session => session.id === opened.id);
+  if (open) return <TrainingPage key={open.id} session={open} phase={trainingPhase(open)} initialTab={opened.tab} setSessions={setSessions} showNotice={showNotice} onRefresh={onRefresh}
+    onDelete={async id => { closePage(); await onDelete(id); }} onBack={closePage} />;
 
   return <section className="page-stack manage-training">
     <div className="manage-training-toolbar">
@@ -66,24 +83,22 @@ export function ManageTraining({ sessions, setSessions, showNotice, onDelete, on
       : !visible.length ? <p className="training-empty">No training matches these filters. Clear the search or choose All.</p>
       : groups.map(([phase, heading]) => { const items = ordered(phase); return items.length ? <section key={phase} className="manage-training-group" aria-label={heading}>
         <h2>{heading}<span>{items.length}</span></h2>
-        <div className="manage-training-grid">{items.map(({ session }) => <TrainingCard key={session.id} session={session} phase={phase} now={now} onManage={() => setOpenId(session.id)} onRefresh={onRefresh} />)}</div>
+        <div className="manage-training-grid">{items.map(({ session }) => <TrainingCard key={session.id} session={session} phase={phase} now={now} onOpen={tab => openPage(session.id, tab)} />)}</div>
       </section> : null; })}
-    {open && <ManageDialog session={open} phase={trainingPhase(open)} setSessions={setSessions} showNotice={showNotice} onRefresh={onRefresh} onDelete={async id => { setOpenId(null); await onDelete(id); }} onClose={() => setOpenId(null)} />}
   </section>;
 }
 
-function TrainingCard({ session, phase, now, onManage, onRefresh }: { session: CalendarSession; phase: Phase; now: Date; onManage: () => void; onRefresh: () => void }) {
+function TrainingCard({ session, phase, now, onOpen }: { session: CalendarSession; phase: Phase; now: Date; onOpen: (tab: Tab) => void }) {
   const people = session.attendees.filter(inTraining);
   const checkedIn = people.filter(person => person.checkedInAt).length;
   const capacity = Math.max(session.capacity, people.length, 1);
-  const [attendanceOpen, setAttendanceOpen] = useState(false);
-  // The title button stretches over the whole card, so pressing anywhere on it
-  // opens attendance; the footer buttons sit above it and keep their own actions.
+  // The title button stretches over the whole card, so pressing anywhere on it opens the
+  // training's page (at evaluations once it has ended); the footer buttons open other tabs.
   return <article className={`training-card training-card-pressable ${phase}`}>
     <div className="training-card-date" aria-hidden="true"><span>{dayPart(session.date, { month: "short" })}</span><strong>{dayPart(session.date, { day: "numeric" })}</strong><span>{dayPart(session.date, { weekday: "short" })}</span></div>
     <div className="training-card-body">
       <p className="training-card-when"><span className="training-card-dot" />{relative(session, phase, now)}, {timeRange(session)}</p>
-      <h3><button type="button" className="training-card-open" onClick={() => setAttendanceOpen(true)} aria-label={`${session.title}: open attendance and QR codes`}>{session.title}</button></h3>
+      <h3><button type="button" className="training-card-open" onClick={() => onOpen(phase === "ended" ? "evaluation" : "attendance")} aria-label={`Open ${session.title}`}>{session.title}</button></h3>
       <p className="training-card-meta"><MapPin size={14} />{session.venue || "No venue set"}{session.trainer ? `, with ${session.trainer}` : ""}</p>
       <div className="training-card-seats">
         <div className="training-card-bar" role="img" aria-label={`${people.length} of ${session.capacity} seats filled, ${checkedIn} checked in`}><i style={{ width: `${(people.length / capacity) * 100}%` }} /><b style={{ width: `${(checkedIn / capacity) * 100}%` }} /></div>
@@ -92,41 +107,73 @@ function TrainingCard({ session, phase, now, onManage, onRefresh }: { session: C
       </div>
     </div>
     <footer className="training-card-actions">
-      <button type="button" className="button button-primary" onClick={onManage}><Settings2 size={15} />Manage</button>
-      <TrainingAttendance sessionId={session.id} onRefresh={onRefresh} open={attendanceOpen} onOpenChange={setAttendanceOpen} preview={session} />
+      <button type="button" className="button button-primary" onClick={() => onOpen("people")}><Settings2 size={15} />Manage</button>
+      <button type="button" className="button button-secondary" onClick={() => onOpen("attendance")}><QrCode size={15} />Attendance / QR</button>
     </footer>
   </article>;
 }
 
-function ManageDialog({ session, phase, setSessions, showNotice, onRefresh, onDelete, onClose }: {
-  session: CalendarSession; phase: Phase; setSessions: Dispatch<SetStateAction<CalendarSession[]>>; showNotice: Notify; onRefresh: () => void; onDelete: (id: string) => Promise<void>; onClose: () => void;
+/** One training on its own page. The attendance and evaluation tabs carry live counts, so both are readable at a glance. */
+function TrainingPage({ session, phase, initialTab, setSessions, showNotice, onRefresh, onDelete, onBack }: {
+  session: CalendarSession; phase: Phase; initialTab: Tab; setSessions: Dispatch<SetStateAction<CalendarSession[]>>; showNotice: Notify; onRefresh: () => void; onDelete: (id: string) => Promise<void>; onBack: () => void;
 }) {
-  const [tab, setTab] = useState<Tab>("people");
-  const panel = useRef<HTMLElement>(null);
-  useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null;
-    panel.current?.focus();
-    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); };
-    document.addEventListener("keydown", onKey);
-    return () => { document.removeEventListener("keydown", onKey); previous?.focus?.(); };
-  }, []);
+  const [tab, setTab] = useState<Tab>(initialTab);
+  const state = useTrainingAttendance({ sessionId: session.id, active: true, preview: session, onRefresh });
+  const { data, shown, syncing, error, refreshing, load, openEvaluation, exportAttendance } = state;
   const patch = (change: (s: CalendarSession) => CalendarSession) => setSessions(current => current.map(item => item.id === session.id ? change(item) : item));
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { heading.current?.focus({ preventScroll: true }); }, []);
 
-  return createPortal(<div className="fleet-dialog-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}>
-    <section ref={panel} tabIndex={-1} className="fleet-dialog manage-training-dialog" role="dialog" aria-modal="true" aria-labelledby="manage-training-title">
-      <header>
-        <div><span>{dayPart(session.date, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}, {timeRange(session)}</span><strong id="manage-training-title">{session.title}</strong></div>
-        <button type="button" onClick={onClose} aria-label="Close"><X size={19} /></button>
-      </header>
-      <nav className="manage-training-tabs" role="tablist" aria-label="Manage training">
-        <button type="button" role="tab" aria-selected={tab === "people"} onClick={() => setTab("people")}><UsersRound size={15} />People<span>{session.attendees.filter(inTraining).length}</span></button>
-        <button type="button" role="tab" aria-selected={tab === "details"} onClick={() => setTab("details")}><Settings2 size={15} />Details</button>
-      </nav>
-      {tab === "people"
-        ? <PeoplePanel session={session} phase={phase} patch={patch} showNotice={showNotice} onRefresh={onRefresh} />
-        : <DetailsPanel session={session} phase={phase} patch={patch} showNotice={showNotice} onRefresh={onRefresh} onDelete={onDelete} />}
-    </section>
-  </div>, document.body);
+  const everyone = shown?.participants ?? [];
+  const expected = everyone.filter(inEvaluation);
+  const checkedIn = everyone.filter(person => person.checkedInAt).length;
+  const submitted = syncing ? null : expected.filter(person => person.evaluationSubmittedAt).length;
+  const evaluationOpen = !!shown?.evaluationOpensAt && new Date(shown.evaluationOpensAt).getTime() <= Date.now();
+  const share = (count: number, total: number) => `${total ? Math.round((count / total) * 100) : 0}%`;
+  const tabs: Array<{ id: Tab; label: string; icon: typeof QrCode; count?: string; bar?: string; note?: string }> = [
+    { id: "attendance", label: "Attendance", icon: QrCode, count: `${checkedIn} / ${everyone.length}`, bar: share(checkedIn, everyone.length), note: phase === "upcoming" ? "Check-in opens 30 min before" : "checked in" },
+    { id: "evaluation", label: "Evaluation", icon: ClipboardCheck, count: submitted === null ? "…" : `${submitted} / ${expected.length}`, bar: share(submitted ?? 0, expected.length), note: evaluationOpen ? "submitted" : shown?.evaluationOpensAt ? `Opens ${when(shown.evaluationOpensAt)}` : "Needs an end time" },
+    { id: "people", label: "People", icon: UsersRound, count: String(session.attendees.filter(inTraining).length), note: `of ${session.capacity || session.attendees.filter(inTraining).length} seats` },
+    { id: "details", label: "Details", icon: Settings2, note: "Time, venue, trainer" },
+  ];
+  const refresh = <button type="button" className={`button button-secondary attendance-refresh${refreshing ? " is-refreshing" : ""}`} onClick={() => void load()}><RefreshCw size={15} aria-hidden="true" />Refresh</button>;
+
+  return <section className={`page-stack training-page ${phase}`} aria-labelledby="training-page-title">
+    <button type="button" className="training-page-back" onClick={onBack}><ArrowLeft size={16} />All training</button>
+    <header className="training-page-head">
+      <p className="training-page-when"><span className="training-card-dot" />{relative(session, phase)}, {dayPart(session.date, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}, {timeRange(session)}</p>
+      <h1 id="training-page-title" ref={heading} tabIndex={-1}>{session.title}</h1>
+      <p className="training-page-meta"><MapPin size={14} />{session.venue || "No venue set"}{session.trainer ? `, with ${session.trainer}` : ""}{session.category ? `. ${session.category}` : ""}</p>
+    </header>
+    <nav className="training-page-tabs" role="tablist" aria-label={`${session.title} sections`}>
+      {tabs.map(item => <button key={item.id} type="button" role="tab" id={`training-tab-${item.id}`} aria-controls="training-page-panel" aria-selected={tab === item.id} className={`training-page-tab ${item.id}`} onClick={() => setTab(item.id)}>
+        <span className="training-page-tab-label"><item.icon size={15} aria-hidden="true" />{item.label}</span>
+        {item.count && <strong>{item.count}</strong>}
+        {item.bar !== undefined && <span className="training-page-tab-bar" aria-hidden="true"><i style={{ width: item.bar }} /></span>}
+        {item.note && <small>{item.note}</small>}
+      </button>)}
+    </nav>
+    {error && (tab === "attendance" || tab === "evaluation") && <p className="form-error" role="alert">{error}</p>}
+    <div id="training-page-panel" role="tabpanel" aria-labelledby={`training-tab-${tab}`} className="training-page-panel" key={tab}>
+      {tab === "attendance" && shown && <div className="training-page-split">
+        <section className="attendance-qr"><h3>Trainee check-in</h3><CheckInQr state={state} sessionId={session.id} /></section>
+        <section className="training-page-list">
+          <div className="attendee-heading"><div><h2>Who's here</h2><p>The latest check-in is at the top. Updates every 10 seconds; training hours are recorded after the session ends.</p></div><div className="toolbar-actions">{refresh}<button type="button" className="button button-secondary" disabled={!data} onClick={exportAttendance}>Export</button></div></div>
+          <AttendanceRoster participants={shown.participants} />
+        </section>
+      </div>}
+      {tab === "evaluation" && shown && <div className="training-page-split">
+        {syncing ? <section className="attendance-qr evaluation-qr"><h3>Training evaluation</h3>{qrSkeleton("Getting the evaluation QR code…")}</section>
+          : <EvaluationQr sessionId={session.id} title={shown.title} url={shown.evaluationUrl} opensAt={shown.evaluationOpensAt} openedEarly={shown.evaluationOpenedEarly} onOpenNow={openEvaluation} />}
+        <section className="training-page-list">
+          <div className="attendee-heading"><div><h2>Who has sent their evaluation</h2><p>The latest submission is at the top. Updates every 10 seconds.</p></div><div className="toolbar-actions">{refresh}<button type="button" className="button button-secondary" disabled={!data} onClick={exportAttendance}>Export</button></div></div>
+          {syncing ? qrSkeleton("Loading evaluations…") : <EvaluationTracker participants={shown.participants} opensAt={shown.evaluationOpensAt} />}
+        </section>
+      </div>}
+      {tab === "people" && <div className="training-page-card"><PeoplePanel session={session} phase={phase} patch={patch} showNotice={showNotice} onRefresh={() => { onRefresh(); void load(); }} /></div>}
+      {tab === "details" && <div className="training-page-card"><DetailsPanel session={session} phase={phase} patch={patch} showNotice={showNotice} onRefresh={() => { onRefresh(); void load(); }} onDelete={onDelete} /></div>}
+    </div>
+  </section>;
 }
 
 function PeoplePanel({ session, phase, patch, showNotice, onRefresh }: { session: CalendarSession; phase: Phase; patch: (change: (s: CalendarSession) => CalendarSession) => void; showNotice: Notify; onRefresh: () => void }) {

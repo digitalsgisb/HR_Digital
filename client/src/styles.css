@@ -1541,3 +1541,68 @@ body.fleet-access-mode { min-height: 100svh; overflow: visible; }
   .manage-details-when > .field:first-child { grid-column: 1 / -1; }
 }
 .manage-add-footer .button:disabled { opacity: .45; cursor: not-allowed; }
+
+/* Training page in Manage training: one training per page. The first two tabs are live meters
+   (green for check-in, blue for evaluations), so HR reads both totals before choosing a tab. */
+.training-page { gap: 18px; }
+.training-page-back { display: inline-flex; align-items: center; gap: 7px; justify-self: start; min-height: 34px; padding: 0 12px 0 8px; border: 0; border-radius: var(--r-pill); color: var(--ink-2); background: transparent; font-size: var(--fs-base); font-weight: 750; cursor: pointer; transition: background-color .2s, transform .2s; }
+.training-page-back:hover { background: var(--panel); }
+.training-page-back:hover svg { transform: translateX(-2px); }
+.training-page-back svg { transition: transform .2s; }
+.training-page-head { display: grid; gap: 6px; }
+.training-page-head h1 { margin: 0; max-width: 34ch; color: var(--ink); font-size: clamp(22px, 2.6vw, 30px); line-height: 1.15; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.training-page-head h1:focus { outline: none; }
+.training-page-when { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--muted); font-size: var(--fs-md); font-weight: 650; }
+.training-page.running .training-card-dot { background: var(--success); box-shadow: 0 0 0 3px var(--success-soft); }
+.training-page.ended .training-card-dot { background: var(--line-strong); }
+.training-page-meta { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--muted); font-size: var(--fs-base); }
+
+.training-page-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1.5fr)) repeat(2, minmax(0, 1fr)); gap: 10px; }
+.training-page-tab { position: relative; display: grid; align-content: start; gap: 6px; min-height: 104px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r-md); color: var(--ink); background: var(--panel); text-align: left; cursor: pointer; transition: border-color .2s, box-shadow .2s, transform .2s cubic-bezier(.2,.8,.2,1); }
+.training-page-tab:hover { border-color: var(--line-strong); transform: translateY(-1px); }
+.training-page-tab:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.training-page-tab-label { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-size: var(--fs-base); font-weight: 750; }
+.training-page-tab strong { font-size: var(--fs-3xl); line-height: 1; font-weight: 850; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+.training-page-tab small { color: var(--subtle); font-size: var(--fs-sm); }
+.training-page-tab-bar { height: 5px; overflow: hidden; border-radius: var(--r-pill); background: #eeeae8; }
+.training-page-tab-bar i { display: block; height: 100%; border-radius: inherit; background: var(--success); transition: width .7s cubic-bezier(.2,.8,.2,1); }
+.training-page-tab.evaluation .training-page-tab-bar i { background: var(--info); }
+.training-page-tab[aria-selected="true"] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+.training-page-tab[aria-selected="true"] .training-page-tab-label { color: var(--ink); }
+.training-page-tab.attendance[aria-selected="true"] .training-page-tab-label svg { color: var(--success); }
+.training-page-tab.evaluation[aria-selected="true"] .training-page-tab-label svg { color: var(--info); }
+
+.training-page-panel { animation: trainingPanelIn .32s cubic-bezier(.2,.8,.2,1) both; }
+.training-page-split { display: grid; grid-template-columns: minmax(250px, 330px) minmax(0, 1fr); gap: 20px; align-items: start; }
+.training-page-split > .attendance-qr { position: sticky; top: 92px; background-color: var(--panel); }
+.training-page-list, .training-page-card { padding: 20px 22px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--panel); }
+.training-page-card { padding: 0; }
+.training-page-card .manage-details { padding: 20px 22px; }
+.training-page-list .attendee-heading { align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+.training-page-list .attendee-heading h2 { margin: 0 0 4px; font-size: var(--fs-xl); }
+.training-page-list .attendee-heading p { margin: 0; max-width: 60ch; color: var(--muted); font-size: var(--fs-base); line-height: 1.5; }
+@keyframes trainingPanelIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+/* Evaluation tracker: the attendance roster in blue, with a filter for who still owes one. */
+.roster-eval .roster-progress i, .roster-eval .roster-mark.in { background: var(--info); }
+.roster-eval .roster-latest { border-color: #bcd0ec; background: var(--info-soft); }
+.roster-eval .roster-latest small { color: #4a6893; }
+.roster-eval .roster-latest span:not(.roster-mark) { color: #5b7397; }
+.roster-eval .roster-latest time, .roster-eval .roster-row.in .roster-when small { color: var(--info); }
+.roster-eval .roster-latest-empty { border-color: var(--line); background: #faf8f7; }
+.roster-eval .roster-latest-empty small, .roster-eval .roster-latest-empty span:not(.roster-mark) { color: var(--subtle); }
+.roster-eval .roster-mark.half { border-style: solid; border-color: var(--info); background: linear-gradient(90deg, var(--info) 50%, transparent 50%); }
+.roster-eval .roster-row.fresh { animation-name: rosterEvalFresh; }
+.roster-when small.draft { display: inline-flex; align-items: center; gap: 4px; color: var(--info); font-weight: 700; }
+.roster-noemail { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; padding: 1px 7px; border-radius: var(--r-pill); color: var(--warning); background: var(--warning-soft); font-style: normal; font-weight: 700; }
+.roster-filter { display: inline-flex; flex-wrap: wrap; gap: 2px; margin-top: 14px; padding: 3px; border: 1px solid var(--line); border-radius: var(--r-pill); background: var(--panel); }
+.roster-filter button { display: inline-flex; align-items: center; gap: 7px; min-height: 30px; padding: 0 12px; border: 0; border-radius: var(--r-pill); color: var(--ink-2); background: transparent; font-size: var(--fs-base); font-weight: 700; cursor: pointer; transition: background-color .2s, color .2s; }
+.roster-filter button span { color: var(--subtle); font-weight: 600; font-variant-numeric: tabular-nums; }
+.roster-filter button.selected { color: #fff; background: var(--ink); }
+.roster-filter button.selected span { color: rgba(255,255,255,.7); }
+.roster-none { margin: 14px 0 0; padding: 22px; border: 1px dashed var(--line); border-radius: var(--r-md); color: var(--muted); text-align: center; }
+@keyframes rosterEvalFresh { 0% { background: #dbe7f7; box-shadow: inset 3px 0 0 var(--info); } 60% { background: var(--info-soft); box-shadow: inset 3px 0 0 var(--info); } 100% { background: white; box-shadow: inset 3px 0 0 transparent; } }
+
+@media(max-width:980px) { .training-page-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); } .training-page-split { grid-template-columns: 1fr; } .training-page-split > .attendance-qr { position: static; } }
+@media(max-width:520px) { .training-page-tab { min-height: 0; padding: 12px; } .training-page-tab strong { font-size: var(--fs-2xl); } .training-page-list { padding: 16px; } .roster-noemail { margin: 4px 0 0; } }
+@media(prefers-reduced-motion: reduce) { .training-page-panel, .training-page-tab, .training-page-back svg { animation: none !important; transition: none !important; } }

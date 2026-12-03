@@ -29,6 +29,8 @@ test("internal/OJT QR check-in is private, repeatable, closes correctly, and cou
     const hrPath=`/api/training-sessions/${session.id}/attendance`;
     let details=await (await fetch(origin+hrPath)).json() as any;
     assert.equal(details.participants.length,2);assert.ok(details.url.includes("/attendance/"));
+    // The evaluation tracker on the training page reads these.
+    assert.deepEqual(details.participants.map((person:any)=>[person.employeeId,person.hasEmail,person.evaluationSubmittedAt,person.evaluationStarted]).sort(),[["QA-001",true,null,false],["QA-002",false,null,false]]);
     const guestPath=new URL(details.url).pathname;
     const page=await fetch(origin+guestPath);const html=await page.text();assert.equal(page.status,200);
     assert.match(html,/\/training\/portal.css\?v=[a-f0-9]+/);assert.match(html,/data:image\/png;base64/);assert.match(html,/Employee ID/);assert.match(html,/Full name/);assert.doesNotMatch(html,/QA Without Email|qa@example.test|Primary navigation/);

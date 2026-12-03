@@ -25,8 +25,14 @@ export async function getAttendance(sessionId: string) {
   return { id: session.id, title: session.course.name, dateStart: session.dateStart, dateEnd: session.dateEnd, enabled: session.attendanceEnabled,
     url: session.attendanceEnabled && session.attendanceToken ? attendanceUrl(session.attendanceToken) : null, ...window,
     evaluationUrl: session.dateEnd ? evaluationEntryUrl(session.detailsToken) : null, evaluationOpensAt: session.dateEnd ? evaluationOpensAt(session.dateEnd, session.evaluationOpenedAt) : null, evaluationOpenedEarly: !!session.evaluationOpenedAt,
-    participants: session.completions.map(record => ({ id: record.id, employeeId: record.employee.employeeId, name: record.employee.name || record.employee.employeeId, department: record.employee.department.name, checkedInAt: record.checkedInAt, source: record.attendanceSource, status: record.status, hours: record.hours })) };
+    participants: session.completions.map(record => ({ id: record.id, employeeId: record.employee.employeeId, name: record.employee.name || record.employee.employeeId, department: record.employee.department.name, checkedInAt: record.checkedInAt, source: record.attendanceSource, status: record.status, hours: record.hours,
+      hasEmail: !!record.employee.email?.trim(), evaluationSubmittedAt: record.summarySubmittedAt ?? null, evaluationStarted: !record.summarySubmittedAt && evaluationStarted(record) })) };
 }
+
+/** Saved a draft of their evaluation but not sent it yet. */
+const evaluationStarted = (record: { summaryLearning: string | null; summaryApplication: string | null; summaryNotes: string | null; evaluation: unknown }) =>
+  !!(record.summaryLearning?.trim() || record.summaryApplication?.trim() || record.summaryNotes?.trim()
+    || (record.evaluation && typeof record.evaluation === "object" && Object.values(record.evaluation as Record<string, unknown>).some(value => typeof value === "string" ? value.trim() : value != null)));
 
 /** HR's "Open evaluation now": opens the form, the evaluation QR and the emails straight away. Repeat calls keep the first time. */
 export async function openEvaluationNow(sessionId: string, now = new Date()) {
