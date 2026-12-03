@@ -42,7 +42,7 @@ import { malaysiaDate } from "./calendar-utils";
 import { toCalendarSession } from "./training-data";
 import type { Department, Employee } from "./types";
 import { EmployeeForm } from "./EmployeeForm";
-import { ManageTraining } from "./ManageTraining";
+import { ManageTraining, type TrainingTab } from "./ManageTraining";
 import { workflowRequest } from "./FleetAccess";
 import { AuthGate, signOutOtherBrowsers, useAuth } from "./auth";
 import { ChangePasswordDialog, UserManagement } from "./UserManagement";
@@ -272,6 +272,10 @@ function AdminApp() {
     });
   };
 
+  // The calendar opens a training's page, which lives in Manage training.
+  const [trainingPage, setTrainingPage] = useState<{ id: string; tab: TrainingTab } | null>(null);
+  const openTrainingPage = (id: string, tab: TrainingTab) => { setTrainingPage({ id, tab }); navigate("training-records"); };
+
   const openTracker = (sessionId: string | null) => {
     navigate("email-tracker");
     setTracker(current => ({ ...current, sessionId }));
@@ -294,12 +298,12 @@ function AdminApp() {
           {activeView === "overview" && <Overview dashboard={dashboard} sessions={calendarSessions} navigate={navigate} />}
           {activeView === "employees" && <EmployeesDatabase showNotice={setNotice} onAssignmentsChanged={() => { void loadTraining(); }} />}
           {activeView === "training-overview" && <TrainingOverview dashboard={dashboard} sessions={calendarSessions} navigate={navigate} />}
-          {activeView === "training-calendar" && <TrainingCalendar onTrack={openTracker} sessions={calendarSessions} selectedDate={selectedDate} setSelectedDate={setSelectedDate} navigate={navigate} onDelete={deleteTraining} onRefresh={() => { void loadTraining(true); api.getDashboard().then(setDashboard).catch(() => {}); }} />}
+          {activeView === "training-calendar" && <TrainingCalendar onTrack={openTracker} onOpenTraining={openTrainingPage} sessions={calendarSessions} selectedDate={selectedDate} setSelectedDate={setSelectedDate} navigate={navigate} onDelete={deleteTraining} onRefresh={() => { void loadTraining(true); api.getDashboard().then(setDashboard).catch(() => {}); }} />}
           {activeView === "training-planner" && <TrainingPlanner initialDate={selectedDate} onCreate={(session, message) => {
             setCalendarSessions((current) => [...current, session]); setSelectedDate(session.date);
             setNotice(message); setTrainingError(""); api.getDashboard().then(setDashboard).catch(() => {}); navigate("training-calendar");
           }} />}
-          {activeView === "training-records" && <ManageTraining sessions={calendarSessions} setSessions={setCalendarSessions} showNotice={setNotice} onDelete={deleteTraining} onRefresh={() => { void loadTraining(true); api.getDashboard().then(setDashboard).catch(() => {}); }} />}
+          {activeView === "training-records" && <ManageTraining sessions={calendarSessions} setSessions={setCalendarSessions} showNotice={setNotice} onDelete={deleteTraining} request={trainingPage} onRequestHandled={() => setTrainingPage(null)} onRefresh={() => { void loadTraining(true); api.getDashboard().then(setDashboard).catch(() => {}); }} />}
           {activeView === "email-overview" && <EmailOverview onOpen={view => view === "email-tracker" ? openTracker(null) : navigate(view)}/>}
           {activeView === "email-tracker" && <TrainingEmailTracker key={tracker.visit} initialSessionId={tracker.sessionId} showNotice={setNotice}/>}
           {activeView === "email-delivery" && <EmailDelivery/>}

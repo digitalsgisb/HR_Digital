@@ -14,7 +14,8 @@ import type { Employee } from "./types";
 
 type Notify = (message: string, tone?: "success" | "error") => void;
 type Phase = "running" | "upcoming" | "ended";
-type Tab = "attendance" | "evaluation" | "people" | "details";
+export type TrainingTab = "attendance" | "evaluation" | "people" | "details";
+type Tab = TrainingTab;
 
 const DAY = 86400000;
 const categories = ["Compliance", "Safety", "System", "Development"];
@@ -36,8 +37,10 @@ const timeRange = (s: CalendarSession) => s.endTime ? `${s.time}–${s.endTime}`
 const checkInTime = (iso: string) => new Intl.DateTimeFormat("en-MY", { timeZone: "Asia/Kuala_Lumpur", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(iso));
 
 /** Trainings as cards. Each opens its own page: attendance, evaluations, people and details. */
-export function ManageTraining({ sessions, setSessions, showNotice, onDelete, onRefresh }: {
+export function ManageTraining({ sessions, setSessions, showNotice, onDelete, onRefresh, request, onRequestHandled }: {
   sessions: CalendarSession[]; setSessions: Dispatch<SetStateAction<CalendarSession[]>>; showNotice: Notify; onDelete: (id: string) => Promise<void>; onRefresh: () => void;
+  /** A training page asked for from elsewhere (e.g. the calendar), opened once on arrival. */
+  request?: { id: string; tab: Tab } | null; onRequestHandled?: () => void;
 }) {
   const [query, setQuery] = useState("");
   const [show, setShow] = useState<Phase | "all">("all");
@@ -54,6 +57,8 @@ export function ManageTraining({ sessions, setSessions, showNotice, onDelete, on
     setOpened(page);
     document.querySelector(".workspace")?.scrollTo({ top: 0 });
   };
+  const handled = useRef<object | null>(null);
+  useEffect(() => { if (request && handled.current !== request) { handled.current = request; openPage(request.id, request.tab); onRequestHandled?.(); } }, [request]);
   const closePage = () => { if (window.history.state?.trainingPage) window.history.back(); else setOpened(null); };
   const organization = useOrganizationFilter(sessions.flatMap(session => session.attendees));
   const now = new Date();
@@ -167,7 +172,7 @@ function TrainingPage({ session, phase, initialTab, setSessions, showNotice, onR
           : <EvaluationQr sessionId={session.id} title={shown.title} url={shown.evaluationUrl} opensAt={shown.evaluationOpensAt} openedEarly={shown.evaluationOpenedEarly} onOpenNow={openEvaluation} />}
         <section className="training-page-list">
           <div className="attendee-heading"><div><h2>Who has sent their evaluation</h2><p>The latest submission is at the top. Updates every 10 seconds.</p></div><div className="toolbar-actions">{refresh}<button type="button" className="button button-secondary" disabled={!data} onClick={exportAttendance}>Export</button></div></div>
-          {syncing ? qrSkeleton("Loading evaluations…") : <EvaluationTracker participants={shown.participants} opensAt={shown.evaluationOpensAt} />}
+          {syncing ? qrSkeleton("Loading evaluations…") : <EvaluationTracker participants={shown.participants} opensAt={shown.evaluationOpensAt} startsAt={shown.dateStart} />}
         </section>
       </div>}
       {tab === "people" && <div className="training-page-card"><PeoplePanel session={session} phase={phase} patch={patch} showNotice={showNotice} onRefresh={() => { onRefresh(); void load(); }} /></div>}
