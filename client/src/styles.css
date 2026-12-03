@@ -702,6 +702,25 @@ html[data-department-transition]::view-transition-new(root) { animation: none; m
 .attendance-qr .toolbar-actions { flex-wrap: wrap; }
 .attendance-employee-id { display: block; margin-top: 6px; }
 .attendance-side { display: grid; align-content: start; gap: 16px; }
+/* Attendance window motion: spring in, ease out, and soft swaps while live data loads. */
+dialog.training-attendance-dialog[open] { animation: attendanceIn .42s cubic-bezier(.2,.9,.25,1) both; }
+dialog.training-attendance-dialog[open]::backdrop { background: rgb(15 16 18 / .5); backdrop-filter: blur(3px); animation: attendanceBackdropIn .3s ease-out both; }
+dialog.training-attendance-dialog[data-closing] { animation: attendanceOut .19s cubic-bezier(.4,0,1,1) both; }
+dialog.training-attendance-dialog[data-closing]::backdrop { animation: attendanceBackdropOut .19s ease-in both; }
+@keyframes attendanceIn { from { opacity: 0; transform: translateY(18px) scale(.97); } to { opacity: 1; transform: none; } }
+@keyframes attendanceOut { to { opacity: 0; transform: translateY(10px) scale(.985); } }
+@keyframes attendanceBackdropIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes attendanceBackdropOut { to { opacity: 0; } }
+.attendance-qr img { animation: qrIn .45s cubic-bezier(.2,.8,.2,1) both; }
+@keyframes qrIn { from { opacity: 0; transform: scale(.96); filter: blur(4px); } to { opacity: 1; transform: none; filter: none; } }
+.qr-skeleton-wrap p { margin: 10px 0 0; color: var(--subtle); font-size: var(--fs-sm); }
+.qr-skeleton { width: 100%; max-width: 300px; aspect-ratio: 1; border-radius: var(--r-md); background: linear-gradient(100deg, #f1eeec 30%, #faf8f7 50%, #f1eeec 70%) 0 0 / 300% 100%; animation: qrShimmer 1.3s ease-in-out infinite; }
+@keyframes qrShimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
+.attendance-loading { padding: 12px 0; }
+.attendance-refresh svg { transition: transform .3s ease; }
+.attendance-refresh.is-refreshing svg { animation: refreshSpin .8s linear infinite; }
+@keyframes refreshSpin { to { transform: rotate(360deg); } }
+@media(prefers-reduced-motion: reduce) { dialog.training-attendance-dialog[open], dialog.training-attendance-dialog[open]::backdrop, dialog.training-attendance-dialog[data-closing], .attendance-qr img, .qr-skeleton, .attendance-refresh.is-refreshing svg { animation: none !important; } }
 .attendance-qr h3 { display: flex; align-items: center; gap: 8px; }
 .evaluation-qr { border-color: #e6d3d4; background: linear-gradient(#fbf6f6, white 140px); }
 .evaluation-qr h3 svg { color: var(--red); }

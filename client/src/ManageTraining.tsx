@@ -93,7 +93,7 @@ function TrainingCard({ session, phase, now, onManage, onRefresh }: { session: C
     </div>
     <footer className="training-card-actions">
       <button type="button" className="button button-primary" onClick={onManage}><Settings2 size={15} />Manage</button>
-      <TrainingAttendance sessionId={session.id} onRefresh={onRefresh} open={attendanceOpen} onOpenChange={setAttendanceOpen} />
+      <TrainingAttendance sessionId={session.id} onRefresh={onRefresh} open={attendanceOpen} onOpenChange={setAttendanceOpen} preview={session} />
     </footer>
   </article>;
 }
