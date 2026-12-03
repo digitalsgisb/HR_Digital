@@ -204,7 +204,7 @@ test("from the fifth evaluation reminder the HOD and superior are copied",async(
  }finally{Object.assign(env,old);}
 });
 
-test("sweep asks every non-excluded participant of ended training, regardless of check-in or notify",async()=>{
+test("sweep asks every non-excluded participant from 30 minutes before training ends, regardless of check-in or notify",async()=>{
  const now=new Date("2026-11-23T02:00:00Z");
  const completion=(employeeId:string,status="REQUIRED",email:string|null=`${employeeId}@example.test`)=>({sessionId:"s1",employeeId,status,employee:{email,status:"ACTIVE"}});
  let where:any;const upserts:any[]=[];
@@ -212,7 +212,7 @@ test("sweep asks every non-excluded participant of ended training, regardless of
  const db={trainingCompletion:{async findMany(args:any){where=args.where;return [completion("new"),completion("never-checked-in","REQUIRED"),completion("bad-email","REQUIRED","not-an-email"),completion("pending"),completion("cancelled"),completion("restored","COMPLETED"),completion("reminding")];}},
   trainingEmailJob:{async findMany(){return jobs;},async upsert(args:any){upserts.push(args);return {};}}} as unknown as typeof prisma;
  const queued=await ensureEvaluationEmails(db,now);
- assert.deepEqual(where.status,{in:["REQUIRED","COMPLETED"]});assert.equal(where.summarySubmittedAt,null);assert.deepEqual(where.session,{archivedAt:null,dateEnd:{lte:now}});
+ assert.deepEqual(where.status,{in:["REQUIRED","COMPLETED"]});assert.equal(where.summarySubmittedAt,null);assert.deepEqual(where.session,{archivedAt:null,dateEnd:{lte:new Date(now.getTime()+30*60000)}});
  assert.equal(queued,4);
  const byEmployee=Object.fromEntries(upserts.map(u=>[u.where.sessionId_employeeId_kind.employeeId,u]));
  assert.deepEqual(Object.keys(byEmployee).sort(),["cancelled","never-checked-in","new","restored"]);

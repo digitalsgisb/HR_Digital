@@ -84,8 +84,29 @@ test("guest check-in suggests names only from this training's list", async () =>
     const lookup=async(q:string)=>fetch(origin+guestPath+"/lookup?employeeId="+encodeURIComponent(q));
     assert.equal((await lookup("qa")).status,400);
     const found=await (await lookup("qa-")).json() as any;
-    assert.deepEqual(found.matches,[{employeeId:"QA-002",name:"QA Without Email",checkedIn:false}]);
+    assert.deepEqual(found.matches,[{employeeId:"QA-002",name:"QA Without Email",checkedIn:false,submitted:false}]);
     assert.deepEqual((await (await lookup("qa-001")).json() as any).matches,[]);
     assert.equal((await fetch(origin+"/attendance/"+"x".repeat(32)+"/lookup?employeeId=qa-002")).status,404);
+  } finally {await new Promise<void>(resolve=>server.close(()=>resolve()));fixture.restore();}
+});
+
+test("evaluation QR opens 30 minutes before the end and sends people to their own form", async () => {
+  const fixture=installTrainingFixture(); const server=createApp({ auth: false }).listen(0,"127.0.0.1");
+  await new Promise<void>(resolve=>server.once("listening",resolve));
+  try {
+    const address=server.address();assert.ok(address&&typeof address!=="string");const origin=`http://127.0.0.1:${address.port}`;
+    const now=new Date();
+    const plan=async(endInMinutes:number)=>{const response=await fetch(origin+"/api/training-plans",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title:"QA Evaluation",category:"Safety",dateStart:new Date(now.getTime()-60*60000).toISOString(),dateEnd:new Date(now.getTime()+endInMinutes*60000).toISOString(),trainerName:"QA",venue:"QA Room",capacity:2,deliveryMethod:"Internal training / OJT",notifyParticipants:false,participantEmployeeIds:fixture.employees.map(person=>person.id)})});const session=await response.json() as any;const details=await (await fetch(origin+`/api/training-sessions/${session.id}/attendance`)).json() as any;return {...session,evaluationUrl:details.evaluationUrl,path:new URL(details.evaluationUrl).pathname};};
+    const early=await plan(90);
+    assert.match(early.path,/^\/training\/evaluate\/[A-Za-z0-9_-]+$/);const earlyPage=await fetch(origin+early.path);assert.equal(earlyPage.status,200);assert.match(await earlyPage.text(),/The evaluation opens/);
+    assert.equal((await fetch(origin+early.path+"/lookup?employeeId=qa-")).status,409);
+    const open=await plan(20);const base=open.path;
+    const html=await (await fetch(origin+base)).text();assert.match(html,/Fill in your evaluation for this training/);assert.match(html,/role="combobox"/);assert.match(html,new RegExp(`data-lookup="${base}/lookup"`));
+    const found=await (await fetch(origin+base+"/lookup?employeeId=qa-00")).json() as any;assert.equal(found.matches.length,2);assert.equal(found.matches[0].submitted,false);
+    const start=(input:unknown)=>fetch(origin+base+"/start",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(input)});
+    assert.equal((await start({employeeId:"qa-002",name:"Someone else",confirmed:true})).status,400);
+    const ok=await start({employeeId:"qa-002",name:"qa without email",confirmed:true});assert.equal(ok.status,200);assert.match((await ok.json() as any).url,/^\/training\/summary\//);
+    assert.equal((await fetch(origin+"/training/evaluate/not-a-real-token")).status,404);
+    const script=await (await fetch(origin+"/training/evaluate/client.js")).text();assert.match(script,/dataset\.lookup/);assert.match(script,/location\.assign/);
   } finally {await new Promise<void>(resolve=>server.close(()=>resolve()));fixture.restore();}
 });

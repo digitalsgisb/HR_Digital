@@ -6,6 +6,9 @@ import { z } from "zod";
 export type EvaluationField = { key: string; label: string; options?: string[]; multiple?: boolean;
   kind?: "yesno" | "rating" | "line" | "date" | "text" | "person" | "fixed"; scale?: string[]; showIf?: { key: string; values: string[] }; optional?: boolean };
 export const EVALUATION_COMPANY = "Sugihara Grand Industries Sdn Bhd";
+/** Evaluations open (emails go out, the form and evaluation QR accept answers) 30 minutes before training ends. */
+export const EVALUATION_OPENS_BEFORE_END_MS = 30 * 60000;
+export const evaluationOpensAt = (end: Date) => new Date(end.getTime() - EVALUATION_OPENS_BEFORE_END_MS);
 const yesNo = ["Yes", "No"], ratings = ["1", "2", "3", "4"];
 const rating = (key: string, label: string, scale: string[]): EvaluationField => ({ key, label, options: ratings, kind: "rating", scale });
 export const participantFields: EvaluationField[] = [

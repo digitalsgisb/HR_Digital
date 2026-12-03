@@ -701,6 +701,11 @@ html[data-department-transition]::view-transition-new(root) { animation: none; m
 .attendance-qr input { width: 100%; padding: 10px; margin: 16px 0; border: 1px solid var(--line); border-radius: var(--r-sm); }
 .attendance-qr .toolbar-actions { flex-wrap: wrap; }
 .attendance-employee-id { display: block; margin-top: 6px; }
+.attendance-side { display: grid; align-content: start; gap: 16px; }
+.attendance-qr h3 { display: flex; align-items: center; gap: 8px; }
+.evaluation-qr { border-color: #e6d3d4; background: linear-gradient(#fbf6f6, white 140px); }
+.evaluation-qr h3 svg { color: var(--red); }
+.evaluation-qr small { color: var(--subtle); }
 @media(max-width:800px) { .training-attendance-grid { grid-template-columns: 1fr; } .training-attendance-dialog { padding: 20px; } }
 .roster { margin-top: 14px; }
 .roster-progress { height: 6px; margin-bottom: 16px; overflow: hidden; border-radius: var(--r-pill); background: #eeeae8; }

@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { prisma } from "./prisma.js";
 import { env } from "./env.js";
+import { evaluationOpensAt } from "./training-evaluation.js";
 
 export class AttendanceError extends Error { constructor(public status: number, message: string) { super(message); } }
 export const attendanceTokenSchema = z.string().regex(/^[A-Za-z0-9_-]{32}$/, "Attendance link is invalid.");
@@ -12,7 +13,9 @@ export function attendanceWindow(session: { dateStart: Date; dateEnd: Date | nul
   return { opensAt: new Date(session.dateStart.getTime() - 30 * 60000), closesAt: new Date(session.dateEnd.getTime() + 2 * 3600000) };
 }
 export const sessionHours = (start: Date, end: Date) => Math.round((end.getTime() - start.getTime()) / 36000) / 100;
-export const attendanceUrl = (token: string) => new URL(`/attendance/${token}`, process.env.ATTENDANCE_BASE_URL?.trim() || (env.nodeEnv === "production" ? env.clientOrigin : `http://localhost:${env.port}`)).toString();
+const publicBase = () => process.env.ATTENDANCE_BASE_URL?.trim() || (env.nodeEnv === "production" ? env.clientOrigin : `http://localhost:${env.port}`);
+export const attendanceUrl = (token: string) => new URL(`/attendance/${token}`, publicBase()).toString();
+export const evaluationEntryUrl = (detailsToken: string) => new URL(`/training/evaluate/${detailsToken}`, publicBase()).toString();
 export const isInternalTraining = (method: string) => /internal|ojt|on.the.job/i.test(method);
 
 export async function getAttendance(sessionId: string) {
@@ -21,6 +24,7 @@ export async function getAttendance(sessionId: string) {
   const window = session.dateEnd ? attendanceWindow(session) : null;
   return { id: session.id, title: session.course.name, dateStart: session.dateStart, dateEnd: session.dateEnd, enabled: session.attendanceEnabled,
     url: session.attendanceEnabled && session.attendanceToken ? attendanceUrl(session.attendanceToken) : null, ...window,
+    evaluationUrl: session.dateEnd ? evaluationEntryUrl(session.detailsToken) : null, evaluationOpensAt: session.dateEnd ? evaluationOpensAt(session.dateEnd) : null,
     participants: session.completions.map(record => ({ id: record.id, employeeId: record.employee.employeeId, name: record.employee.name || record.employee.employeeId, department: record.employee.department.name, checkedInAt: record.checkedInAt, source: record.attendanceSource, status: record.status, hours: record.hours })) };
 }
 
@@ -84,12 +88,24 @@ export const participantLookupSchema = z.string().trim().min(3).max(100);
 export async function lookupAttendanceParticipants(token: string, query: string, now = new Date()) {
   const { session, opensAt } = await publicAttendanceSession(token, now);
   if (now < opensAt) throw new AttendanceError(409, "Check-in opens 30 minutes before training starts.");
+  return { matches: await participantsByIdPrefix(session.id, query) };
+}
+
+/** Up to six people on a training's list whose employee ID starts with `query` (at least 3 characters). */
+export async function participantsByIdPrefix(sessionId: string, query: string) {
   const prefix = participantLookupSchema.parse(query).toLocaleUpperCase("en");
-  const records = await prisma.trainingCompletion.findMany({ where: { sessionId: session.id }, include: { employee: true } });
-  const matches = records
+  const records = await prisma.trainingCompletion.findMany({ where: { sessionId }, include: { employee: true } });
+  return records
     .filter(record => ["REQUIRED", "COMPLETED"].includes(record.status) && record.employee.status === "ACTIVE" && record.employee.name && record.employee.employeeId.toLocaleUpperCase("en").startsWith(prefix))
     .sort((a, b) => a.employee.employeeId.localeCompare(b.employee.employeeId))
     .slice(0, 6)
-    .map(record => ({ employeeId: record.employee.employeeId, name: record.employee.name!, checkedIn: !!record.checkedInAt }));
-  return { matches };
+    .map(record => ({ employeeId: record.employee.employeeId, name: record.employee.name!, checkedIn: !!record.checkedInAt, submitted: !!record.summarySubmittedAt }));
+}
+
+/** The participant record for an employee ID + name pair, or a 400 that doesn't say which part was wrong. */
+export async function matchedParticipant(sessionId: string, employeeId: string, name: string) {
+  const record = await prisma.trainingCompletion.findFirst({ where: { sessionId, employee: { employeeId: { equals: employeeId, mode: "insensitive" }, status: "ACTIVE" } }, include: { employee: true } });
+  if (!record || !record.employee.name || normalizeAttendanceName(record.employee.name) !== normalizeAttendanceName(name)) throw new AttendanceError(400, "Employee ID and name must match a participant selected for this training. Please check your details or contact HR.");
+  if (!["REQUIRED", "COMPLETED"].includes(record.status)) throw new AttendanceError(409, "Please ask HR to review your status for this training.");
+  return record;
 }

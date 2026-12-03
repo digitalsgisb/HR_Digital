@@ -1,4 +1,5 @@
 import { departmentWithHod } from "./department-hod.js";
+import { EVALUATION_OPENS_BEFORE_END_MS } from "./training-evaluation.js";
 import { trainingEmailTemplate, renderConfiguredTrainingEmail, trainingEmailCopies } from "./training-email-templates.js";
 import { answerText, participantFields, resolvedHod, resolvedHodName } from "./training-evaluation.js";
 import { evaluationPdf, evaluationPdfName } from "./evaluation-pdf.js";
@@ -30,12 +31,12 @@ const FOREVER = new Date("9999-12-31");
 const activeJobStatuses = ["PENDING", "SENDING", "FAILED"];
 
 // Every participant HR has not excluded (ABSENT / EXCUSED / NOT_REQUIRED) is asked
-// to evaluate once the training has ended, whether or not they checked in and
+// to evaluate from 30 minutes before the training ends, whether or not they checked in and
 // whatever the plan's notify setting was. Run on every worker tick, this also
 // catches up past training, people added after the event and changed end dates.
 export async function ensureEvaluationEmails(db = prisma, now = new Date()) {
   const outstanding = await db.trainingCompletion.findMany({
-    where: { summarySubmittedAt: null, status: { in: ["REQUIRED", "COMPLETED"] }, employee: { status: "ACTIVE", email: { not: null } }, session: { archivedAt: null, dateEnd: { lte: now } } },
+    where: { summarySubmittedAt: null, status: { in: ["REQUIRED", "COMPLETED"] }, employee: { status: "ACTIVE", email: { not: null } }, session: { archivedAt: null, dateEnd: { lte: new Date(now.getTime() + EVALUATION_OPENS_BEFORE_END_MS) } } },
     select: { sessionId: true, employeeId: true, status: true, employee: { select: { email: true, status: true } } }
   });
   const eligible = outstanding.filter(record => eligibleTrainingEmailRecipient(record.employee, record.status));

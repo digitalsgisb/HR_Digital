@@ -1,7 +1,7 @@
 import {publicTrainingPage,publicTrainingStyles,portalFacts,portalHead} from "./public-training-ui.js";
 import {trainingDetailsPage, type PublicTrainingDetails} from "./training-details-view.js";
 import { departmentWithHod } from "./department-hod.js";
-import { participantFields, reviewerFields, evaluationSchema, reviewSchema, missingFields, reviewDueDate, resolvedHod, resolvedHodName, withoutInapplicable, orderedParticipantAnswers, orderedReviewAnswers, EVALUATION_COMPANY, type EvaluationField } from "./training-evaluation.js";
+import { participantFields, reviewerFields, evaluationSchema, reviewSchema, missingFields, reviewDueDate, resolvedHod, resolvedHodName, withoutInapplicable, evaluationOpensAt, orderedParticipantAnswers, orderedReviewAnswers, EVALUATION_COMPANY, type EvaluationField } from "./training-evaluation.js";
 import { actionBar, evaluationScript, renderAnswerList, renderAttachments, renderQuestion, renderTextQuestion } from "./evaluation-form.js";
 import { evaluationPdf, evaluationPdfName } from "./evaluation-pdf.js";
 import { workingMorningFrom } from "./training-email-schedule.js";
@@ -110,8 +110,8 @@ async function loadReview(value:unknown){
  return record;
 }
 async function loadSummary(value: unknown) { const record = await prisma.trainingCompletion.findUnique({ where: { summaryToken: token(value) }, include: { employee: {include:{department:departmentWithHod}}, session: { include: { course: true } } } }); if (!record || record.session.archivedAt || !["REQUIRED", "COMPLETED"].includes(record.status) || record.employee.status !== "ACTIVE")
-        throw new AttendanceError(404, "This training summary is unavailable. Contact HR."); if (!record.session.dateEnd || record.session.dateEnd > new Date())
-        throw new AttendanceError(409, "The summary opens after training ends."); return record; }
+        throw new AttendanceError(404, "This training summary is unavailable. Contact HR."); if (!record.session.dateEnd || evaluationOpensAt(record.session.dateEnd) > new Date())
+        throw new AttendanceError(409, "The evaluation opens 30 minutes before the training ends."); return record; }
 const evaluationShell = (body: string) => publicTrainingPage(body, { title: "Training evaluation", section: "Training evaluation", variant: "evaluation" });
 const longDate = (value: Date) => value.toLocaleDateString("en-MY", { timeZone: "Asia/Kuala_Lumpur", day: "numeric", month: "long", year: "numeric" });
 const field = (fields: EvaluationField[], key: string) => fields.find(f => f.key === key)!;

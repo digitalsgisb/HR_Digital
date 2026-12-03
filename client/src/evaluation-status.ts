@@ -4,7 +4,7 @@ export function participantStage(row:EvaluationProgress,now=Date.now()){
  if(row.employeeStatus&&row.employeeStatus!=="ACTIVE")return "Employee inactive";
  if(!["REQUIRED","COMPLETED"].includes(row.attendance))return "Not required";
  if(!row.dateEnd)return "Training end date needed";
- if(new Date(row.dateEnd).getTime()>now)return "Not open yet";
+ if(new Date(row.dateEnd).getTime()-30*60000>now)return "Not open yet";
  if(row.learning||row.notes||Object.values(row.evaluation||{}).some(value=>value.trim()))return "Draft";
  return "Outstanding";
 }

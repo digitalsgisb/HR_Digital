@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { env } from "./env.js";
 import { createAttendancePageRouter } from "./attendance-page.js";
+import { createEvaluationEntryRouter } from "./evaluation-entry.js";
 import { createRouter } from "./routes.js";
 import { createAuthRouter, createUsersRouter, requireSignIn } from "./auth.js";
 
@@ -28,6 +29,7 @@ export const createApp = ({ auth = true }: { auth?: boolean } = {}) => {
   app.use(helmet());
   app.use(cors({ origin: env.clientOrigin }));
   app.use(express.json({ limit: "8mb" }));
+  app.use("/training/evaluate", createEvaluationEntryRouter());
   app.use("/training", createTrainingPortalRouter());
   app.use("/attendance", createAttendancePageRouter());
   // Public company-car API for the /fleet/ page (Cloudflare bypass on /fleet/ only). Employee routes only.

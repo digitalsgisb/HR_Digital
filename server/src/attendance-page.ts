@@ -2,6 +2,7 @@ import { Router, type Request, type Response, type NextFunction } from "express"
 import { z } from "zod";
 import { AttendanceError, attendanceTokenSchema, checkInSchema, lookupAttendanceParticipants, publicAttendanceSession, registerAttendance } from "./attendance.js";
 import {publicTrainingPage,portalFacts,portalHead} from "./public-training-ui.js";
+import { idLookupClient, idLookupField } from "./id-lookup.js";
 import {trainingTimeRange} from "./training-details-view.js";
 
 const escape = (value: string) => value.replace(/[&<>"']/g, char => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" })[char]!);
@@ -9,77 +10,7 @@ const format = (date: Date) => new Intl.DateTimeFormat("en-MY", { timeZone:"Asia
 const shell = (content:string) => publicTrainingPage(content,{title:"Training attendance",section:"Training attendance",script:"/attendance/client.js",variant:"attendance"});
 
 const clientScript = String.raw`const form=document.querySelector('form');
-(()=>{
-  const idInput=form&&form.elements.employeeId, nameInput=form&&form.elements.name;
-  const list=document.querySelector('#id-suggestions'), hint=document.querySelector('#id-hint');
-  if(!idInput||typeof idInput.addEventListener!=='function'||!list||!hint) return;
-  const idleHint=hint.textContent; let timer=0, seq=0, options=[], active=-1;
-  const norm=value=>value.trim().toUpperCase();
-  const setHint=(text,state)=>{hint.textContent=text; if(state) hint.dataset.state=state; else delete hint.dataset.state;};
-  const still=()=>typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let closing=0;
-  const close=()=>{
-    options=[]; active=-1; idInput.setAttribute('aria-expanded','false'); idInput.removeAttribute('aria-activedescendant');
-    if(list.hidden) return;
-    const finish=()=>{list.hidden=true; list.replaceChildren(); delete list.dataset.motion;};
-    if(still()){finish(); return;}
-    list.dataset.motion='closing'; clearTimeout(closing); closing=setTimeout(finish,140);
-  };
-  const fillName=(match,announce)=>{
-    if(!nameInput.value.trim()||nameInput.dataset.auto==='1'){nameInput.value=match.name; nameInput.dataset.auto='1';}
-    setHint(match.checkedIn?announce+' Your attendance is already received.':announce,'found');
-  };
-  const choose=index=>{const match=options[index]; if(!match) return; idInput.value=match.employeeId; close(); fillName(match,'Name filled in from HR records.'); form.elements.confirmed.focus();};
-  const highlight=index=>{
-    active=index; [...list.children].forEach((item,i)=>item.setAttribute('aria-selected',String(i===index)));
-    if(index>=0){idInput.setAttribute('aria-activedescendant','id-option-'+index); list.children[index].scrollIntoView({block:'nearest'});} else idInput.removeAttribute('aria-activedescendant');
-  };
-  const render=matches=>{
-    const opening=list.hidden||list.dataset.motion==='closing';
-    clearTimeout(closing); if(opening&&matches.length) list.dataset.motion='opening'; else delete list.dataset.motion;
-    options=matches; list.replaceChildren(...matches.map((match,index)=>{
-      const item=document.createElement('li'); item.id='id-option-'+index; item.setAttribute('role','option'); item.setAttribute('aria-selected','false');
-      const id=document.createElement('span'); id.className='id-suggestion-id'; id.textContent=match.employeeId;
-      const name=document.createElement('span'); name.className='id-suggestion-name'; name.textContent=match.name;
-      item.append(id,name);
-      if(match.checkedIn){const done=document.createElement('span'); done.className='id-suggestion-done'; done.textContent='Checked in'; item.append(done);}
-      item.addEventListener('mousedown',event=>event.preventDefault());
-      item.style.setProperty('--i',String(index));
-      item.addEventListener('click',()=>choose(index));
-      return item;
-    }));
-    list.hidden=!matches.length; idInput.setAttribute('aria-expanded',String(!!matches.length)); active=-1;
-  };
-  const lookup=async()=>{
-    const query=idInput.value.trim(), mine=++seq;
-    if(query.length<3){close(); setHint(idleHint); return;}
-    try{
-      const response=await fetch(form.action.replace(/check-in$/,'lookup')+'?employeeId='+encodeURIComponent(query),{credentials:'omit'});
-      const data=await response.json(); if(mine!==seq) return;
-      if(!response.ok){close(); setHint(data.message||idleHint); return;}
-      const exact=data.matches.find(match=>norm(match.employeeId)===norm(query));
-      if(exact&&data.matches.length===1){close(); fillName(exact,'Found you on this training\u2019s list.'); return;}
-      render(data.matches);
-      if(exact) fillName(exact,'Found you on this training\u2019s list.');
-      else if(data.matches.length) setHint(data.matches.length===1?'1 person on this training matches. Pick your name.':data.matches.length+' people on this training match. Pick your name.');
-      else setHint('No one on this training has that employee ID. Check the number or contact HR.','missing');
-    }catch{ if(mine===seq) setHint(idleHint); }
-  };
-  idInput.addEventListener('input',()=>{
-    if(nameInput.dataset.auto==='1'){nameInput.value=''; delete nameInput.dataset.auto;}
-    clearTimeout(timer); timer=setTimeout(lookup,250);
-  });
-  idInput.addEventListener('keydown',event=>{
-    if(list.hidden) return;
-    if(event.key==='ArrowDown'){event.preventDefault(); highlight((active+1)%options.length);}
-    else if(event.key==='ArrowUp'){event.preventDefault(); highlight(active<=0?options.length-1:active-1);}
-    else if(event.key==='Enter'&&active>=0){event.preventDefault(); choose(active);}
-    else if(event.key==='Escape'){close();}
-  });
-  idInput.addEventListener('blur',()=>setTimeout(close,120));
-  idInput.addEventListener('focus',()=>{ if(idInput.value.trim().length>=3&&!options.length) lookup(); });
-  nameInput.addEventListener('input',()=>{delete nameInput.dataset.auto;});
-})();
+${idLookupClient}
 if(form) form.addEventListener('submit',async event=>{
   event.preventDefault(); if(!form.reportValidity()) return;
   const button=form.querySelector('button'), output=document.querySelector('#message');
@@ -127,7 +58,7 @@ export function createAttendancePageRouter() {
       const when=new Intl.DateTimeFormat("en-MY",{timeZone:"Asia/Kuala_Lumpur",dateStyle:"long"}).format(session.dateStart);
       const heading=portalHead({ref:"Training attendance",title:session.course.name,when,status:early?["waiting","Check-in opens soon"]:["open","Check-in is open"]});
       const sessionDetails=`<aside class="attendance-session">${portalFacts([["Time",trainingTimeRange(session)],["Venue",session.venue||"Ask HR"],["Trainer",session.trainerName||"Human Resources"],["Check-in closes",format(closesAt)]],"portal-facts-stack")}<p class="portal-aside-note">Only people on this training's list can check in. All times are Malaysia time.</p></aside>`;
-      const form=early?`<section class="portal-card portal-card-wait attendance-form-card"><h2>Check-in opens ${escape(format(opensAt))}</h2><p>That's 30 minutes before the training. Open this same link again then. The button in your email and the QR code at the venue both bring you here.</p></section>`:`<section class="portal-card attendance-form-card"><h2>Check in for this training</h2><p>This form records attendance for <strong>${escape(session.course.name)}</strong> on ${escape(when)} only. Type your employee ID and pick your name. You don't need an email address.</p><form action="/attendance/${escape(String(req.params.token))}/check-in" method="post" data-training="${escape(session.course.name)}"><div class="id-lookup"><label for="employeeId">Employee ID</label><div class="id-field"><input id="employeeId" name="employeeId" type="text" required maxlength="100" autocomplete="off" spellcheck="false" placeholder="For example, 5000928" autocapitalize="characters" inputmode="text" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="id-suggestions" aria-describedby="id-hint"><ul id="id-suggestions" class="id-suggestions" role="listbox" aria-label="People on this training" hidden></ul></div><p id="id-hint" class="id-hint" aria-live="polite">Type at least 3 characters and pick your name from the list.</p></div><label>Full name<input name="name" type="text" required minlength="2" maxlength="200" autocomplete="name" placeholder="As HR has it"></label><label class="consent"><input type="checkbox" name="confirmed" required><span>I am submitting my own attendance for this training.</span></label><button type="submit" class="attendance-submit">Submit attendance</button></form><div id="message" role="status" tabindex="-1" aria-live="polite"></div><noscript>Turn on JavaScript to submit your attendance.</noscript></section>`;
+      const form=early?`<section class="portal-card portal-card-wait attendance-form-card"><h2>Check-in opens ${escape(format(opensAt))}</h2><p>That's 30 minutes before the training. Open this same link again then. The button in your email and the QR code at the venue both bring you here.</p></section>`:`<section class="portal-card attendance-form-card"><h2>Check in for this training</h2><p>This form records attendance for <strong>${escape(session.course.name)}</strong> on ${escape(when)} only. Type your employee ID and pick your name. You don't need an email address.</p><form action="/attendance/${escape(String(req.params.token))}/check-in" method="post" data-training="${escape(session.course.name)}">${idLookupField({lookup:`/attendance/${escape(String(req.params.token))}/lookup`,doneKey:"checkedIn",doneLabel:"Checked in",doneText:"Your attendance is already received."})}<label>Full name<input name="name" type="text" required minlength="2" maxlength="200" autocomplete="name" placeholder="As HR has it"></label><label class="consent"><input type="checkbox" name="confirmed" required><span>I am submitting my own attendance for this training.</span></label><button type="submit" class="attendance-submit">Submit attendance</button></form><div id="message" role="status" tabindex="-1" aria-live="polite"></div><noscript>Turn on JavaScript to submit your attendance.</noscript></section>`;
       res.type("html").send(shell(`${heading}<div class="portal-columns attendance-layout">${form}${sessionDetails}</div>`));
     } catch(error) { if (error instanceof AttendanceError) res.status(error.status).type("html").send(shell(`<section class="portal-card error-card"><h1>Attendance unavailable</h1><p>${escape(error.message)}</p><p>Contact Human Resources for help with your training attendance.</p></section>`)); else next(error); }
   });
