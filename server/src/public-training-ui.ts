@@ -91,6 +91,15 @@ button:disabled{opacity:.55;cursor:wait}
 .id-lookup input{font-variant-numeric:tabular-nums;letter-spacing:.02em}
 .id-suggestions{position:absolute;z-index:5;left:0;right:0;top:100%;list-style:none;margin:6px 0 0;padding:6px;max-height:288px;overflow:auto;background:#fff;border:1px solid var(--line-strong);border-radius:12px;box-shadow:0 14px 32px -18px #1c1d2066}
 .id-suggestions[hidden]{display:none}
+.id-suggestions{transform-origin:top center}
+.id-suggestions[data-motion=opening]{animation:list-open .22s cubic-bezier(.2,.9,.25,1)}
+.id-suggestions[data-motion=opening] li{animation:option-in .32s cubic-bezier(.2,.9,.25,1) both;animation-delay:calc(var(--i,0)*45ms + 40ms)}
+.id-suggestions[data-motion=closing]{animation:list-close .14s ease-in forwards;pointer-events:none}
+.id-suggestions li{transition:background .15s,box-shadow .15s}
+@keyframes list-open{from{opacity:0;transform:translateY(-6px) scaleY(.96)}to{opacity:1;transform:none}}
+@keyframes option-in{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
+@keyframes list-close{to{opacity:0;transform:translateY(-4px) scaleY(.98)}}
+@media(prefers-reduced-motion:reduce){.id-suggestions,.id-suggestions li{animation:none!important;transition:none!important}}
 .id-suggestions li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px;padding:11px 12px;border-radius:8px;cursor:pointer;box-shadow:inset 3px 0 0 transparent}
 .id-suggestions li:hover,.id-suggestions li[aria-selected=true]{background:var(--brand-soft);box-shadow:inset 3px 0 0 var(--brand)}
 .id-suggestion-id{font-variant-numeric:tabular-nums;font-size:13px;color:var(--muted);min-width:7ch}

@@ -16,7 +16,15 @@ const clientScript = String.raw`const form=document.querySelector('form');
   const idleHint=hint.textContent; let timer=0, seq=0, options=[], active=-1;
   const norm=value=>value.trim().toUpperCase();
   const setHint=(text,state)=>{hint.textContent=text; if(state) hint.dataset.state=state; else delete hint.dataset.state;};
-  const close=()=>{list.hidden=true; list.replaceChildren(); options=[]; active=-1; idInput.setAttribute('aria-expanded','false'); idInput.removeAttribute('aria-activedescendant');};
+  const still=()=>typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let closing=0;
+  const close=()=>{
+    options=[]; active=-1; idInput.setAttribute('aria-expanded','false'); idInput.removeAttribute('aria-activedescendant');
+    if(list.hidden) return;
+    const finish=()=>{list.hidden=true; list.replaceChildren(); delete list.dataset.motion;};
+    if(still()){finish(); return;}
+    list.dataset.motion='closing'; clearTimeout(closing); closing=setTimeout(finish,140);
+  };
   const fillName=(match,announce)=>{
     if(!nameInput.value.trim()||nameInput.dataset.auto==='1'){nameInput.value=match.name; nameInput.dataset.auto='1';}
     setHint(match.checkedIn?announce+' Your attendance is already received.':announce,'found');
@@ -27,6 +35,8 @@ const clientScript = String.raw`const form=document.querySelector('form');
     if(index>=0){idInput.setAttribute('aria-activedescendant','id-option-'+index); list.children[index].scrollIntoView({block:'nearest'});} else idInput.removeAttribute('aria-activedescendant');
   };
   const render=matches=>{
+    const opening=list.hidden||list.dataset.motion==='closing';
+    clearTimeout(closing); if(opening&&matches.length) list.dataset.motion='opening'; else delete list.dataset.motion;
     options=matches; list.replaceChildren(...matches.map((match,index)=>{
       const item=document.createElement('li'); item.id='id-option-'+index; item.setAttribute('role','option'); item.setAttribute('aria-selected','false');
       const id=document.createElement('span'); id.className='id-suggestion-id'; id.textContent=match.employeeId;
@@ -34,6 +44,7 @@ const clientScript = String.raw`const form=document.querySelector('form');
       item.append(id,name);
       if(match.checkedIn){const done=document.createElement('span'); done.className='id-suggestion-done'; done.textContent='Checked in'; item.append(done);}
       item.addEventListener('mousedown',event=>event.preventDefault());
+      item.style.setProperty('--i',String(index));
       item.addEventListener('click',()=>choose(index));
       return item;
     }));
