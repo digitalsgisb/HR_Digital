@@ -16,6 +16,8 @@ export type TrainingAttendee = {
 export type CalendarSession = {
   id: string;
   date: string;
+  /** Last day of the training (yyyy-mm-dd); the same as `date` for a one-day session. */
+  endDate?: string;
   time: string;
   endTime: string;
   title: string;

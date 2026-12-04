@@ -12,7 +12,16 @@ export function attendanceWindow(session: { dateStart: Date; dateEnd: Date | nul
   if (!session.dateEnd || session.dateEnd <= session.dateStart) throw new AttendanceError(400, "Set a valid training end time before enabling QR attendance.");
   return { opensAt: new Date(session.dateStart.getTime() - 30 * 60000), closesAt: new Date(session.dateEnd.getTime() + 2 * 3600000) };
 }
-export const sessionHours = (start: Date, end: Date) => Math.round((end.getTime() - start.getTime()) / 36000) / 100;
+const MALAYSIA_OFFSET = 8 * 3600000, DAY = 86400000;
+/** Calendar days a training covers in Malaysia time: 1 for a same-day session. */
+export const trainingDayCount = (start: Date, end: Date) => Math.max(1, Math.floor((end.getTime() + MALAYSIA_OFFSET) / DAY) - Math.floor((start.getTime() + MALAYSIA_OFFSET) / DAY) + 1);
+/** Training hours: a multi-day session counts its daily start-to-end time once per day, not the overnight gaps. */
+export const sessionHours = (start: Date, end: Date) => {
+  const days = trainingDayCount(start, end);
+  const daily = (end.getTime() + MALAYSIA_OFFSET) % DAY - (start.getTime() + MALAYSIA_OFFSET) % DAY;
+  const ms = days > 1 && daily > 0 ? daily * days : end.getTime() - start.getTime();
+  return Math.round(ms / 36000) / 100;
+};
 const publicBase = () => process.env.ATTENDANCE_BASE_URL?.trim() || (env.nodeEnv === "production" ? env.clientOrigin : `http://localhost:${env.port}`);
 export const attendanceUrl = (token: string) => new URL(`/attendance/${token}`, publicBase()).toString();
 export const evaluationEntryUrl = (detailsToken: string) => new URL(`/training/evaluate/${detailsToken}`, publicBase()).toString();

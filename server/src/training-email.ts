@@ -4,7 +4,7 @@ import { trainingEmailTemplate, renderConfiguredTrainingEmail, trainingEmailCopi
 import { answerText, participantFields, resolvedHod, resolvedHodName } from "./training-evaluation.js";
 import { evaluationPdf, evaluationPdfName } from "./evaluation-pdf.js";
 import { trainingPortalUrl } from "./training-portal.js";
-import { attendanceUrl } from "./attendance.js";
+import { attendanceUrl, trainingDayCount } from "./attendance.js";
 import { z } from "zod";
 import type { SendMailOptions } from "nodemailer";
 import { randomUUID } from "node:crypto";
@@ -98,8 +98,9 @@ export async function processTrainingEmails(now = new Date(), db = prisma, sendM
       const dateFormat = new Intl.DateTimeFormat("en-MY", { timeZone: "Asia/Kuala_Lumpur", day: "numeric", month: "long", year: "numeric" });
       const timeFormat = new Intl.DateTimeFormat("en-MY", { timeZone: "Asia/Kuala_Lumpur", hour: "2-digit", minute: "2-digit", hour12: false });
       const session = job.session;
+      const multiDay = !!session.dateEnd && trainingDayCount(session.dateStart, session.dateEnd) > 1;
       const settings=trainingEmailTemplate(job.kind,await db.trainingEmailTemplate.findUnique({where:{kind:job.kind}}));
-      const details={name:job.employee.name||job.employee.employeeId,training:session.course.name,date:dateFormat.format(session.dateStart),time:`${timeFormat.format(session.dateStart)}${session.dateEnd?`–${timeFormat.format(session.dateEnd)}`:""}, Malaysia time`,venue:session.venue||"Contact HR for the venue",trainer:session.trainerName||"Human Resources"};
+      const details={name:job.employee.name||job.employee.employeeId,training:session.course.name,date:multiDay?`${dateFormat.format(session.dateStart)} to ${dateFormat.format(session.dateEnd!)}`:dateFormat.format(session.dateStart),time:`${timeFormat.format(session.dateStart)}${session.dateEnd?`–${timeFormat.format(session.dateEnd)}`:""}${multiDay?" daily":""}, Malaysia time`,venue:session.venue||"Contact HR for the venue",trainer:session.trainerName||"Human Resources"};
       const actionUrl=job.kind==="INVITATION"||job.kind==="HOD_SUMMARY"?trainingPortalUrl(`/training/details/${session.detailsToken}`):job.kind==="REMINDER"?attendanceUrl(session.attendanceToken||"closed"):reviewAction?trainingPortalUrl(`/training/review/${completion!.reviewToken}`):trainingPortalUrl(`/training/summary/${completion!.summaryToken}`);
       // Recheck cancellation immediately before handing the message to SMTP.
       if (!(await db.trainingEmailJob.count({ where: { ...owned, session: { archivedAt: null } } }))) continue;

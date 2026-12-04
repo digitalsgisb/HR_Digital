@@ -146,7 +146,7 @@ function TrainingPage({ session, phase, initialTab, setSessions, showNotice, onR
   return <section className={`page-stack training-page ${phase}`} aria-labelledby="training-page-title">
     <button type="button" className="training-page-back" onClick={onBack}><ArrowLeft size={16} />All training</button>
     <header className="training-page-head">
-      <p className="training-page-when"><span className="training-card-dot" />{relative(session, phase)}, {dayPart(session.date, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}, {timeRange(session)}</p>
+      <p className="training-page-when"><span className="training-card-dot" />{relative(session, phase)}, {dayPart(session.date, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}{session.endDate && session.endDate > session.date ? ` to ${dayPart(session.endDate, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}` : ""}, {timeRange(session)}{session.endDate && session.endDate > session.date ? " daily" : ""}</p>
       <h1 id="training-page-title" ref={heading} tabIndex={-1}>{session.title}</h1>
       <p className="training-page-meta"><MapPin size={14} />{session.venue || "No venue set"}{session.trainer ? `, with ${session.trainer}` : ""}{session.category ? `. ${session.category}` : ""}</p>
     </header>
@@ -287,24 +287,25 @@ function AddPeople({ session, phase, seatsLeft, patch, showNotice, onRefresh, on
 }
 
 function DetailsPanel({ session, phase, patch, showNotice, onRefresh, onDelete }: { session: CalendarSession; phase: Phase; patch: (change: (s: CalendarSession) => CalendarSession) => void; showNotice: Notify; onRefresh: () => void; onDelete: (id: string) => Promise<void> }) {
-  const [form, setForm] = useState({ title: session.title, category: categories.includes(session.category) ? session.category : "Development", date: session.date, time: session.time, endTime: session.endTime || session.time, venue: session.venue, trainer: session.trainer, capacity: String(session.capacity || session.attendees.filter(inTraining).length || 1), deliveryMethod: session.deliveryMethod || deliveryMethods[0], notes: session.notes || "" });
+  const [form, setForm] = useState({ title: session.title, category: categories.includes(session.category) ? session.category : "Development", date: session.date, endDate: session.endDate || session.date, time: session.time, endTime: session.endTime || session.time, venue: session.venue, trainer: session.trainer, capacity: String(session.capacity || session.attendees.filter(inTraining).length || 1), deliveryMethod: session.deliveryMethod || deliveryMethods[0], notes: session.notes || "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const set = (key: keyof typeof form) => (value: string) => setForm(current => ({ ...current, [key]: value }));
   const people = session.attendees.filter(inTraining).length;
-  const timeMoved = form.date !== session.date || form.time !== session.time;
+  const timeMoved = form.date !== session.date || form.time !== session.time || form.endDate !== (session.endDate || session.date);
   const invited = phase === "upcoming" && timeMoved;
   const methods = deliveryMethods.includes(form.deliveryMethod) ? deliveryMethods : [form.deliveryMethod, ...deliveryMethods];
 
   const save = async () => {
-    const start = new Date(`${form.date}T${form.time}:00+08:00`), end = new Date(`${form.date}T${form.endTime}:00+08:00`);
-    if (!(end > start)) { setError("End time must be after the start time."); return; }
+    const start = new Date(`${form.date}T${form.time}:00+08:00`), end = new Date(`${form.endDate}T${form.endTime}:00+08:00`);
+    if (form.endDate < form.date) { setError("The end date must be on or after the start date."); return; }
+    if (form.endTime <= form.time) { setError(form.endDate > form.date ? "The daily end time must be after the daily start time." : "End time must be after the start time."); return; }
     const capacity = Number(form.capacity);
     if (capacity < people) { setError(`Capacity can't be lower than the ${people} people in this training.`); return; }
     setBusy(true); setError("");
     const before = session;
     const result = await optimistic(() => {
-      patch(s => ({ ...s, title: form.title.trim(), category: form.category, date: form.date, time: form.time, endTime: form.endTime, startsAt: start.toISOString(), endsAt: end.toISOString(), venue: form.venue.trim(), trainer: form.trainer.trim(), capacity, deliveryMethod: form.deliveryMethod, notes: form.notes }));
+      patch(s => ({ ...s, title: form.title.trim(), category: form.category, date: form.date, endDate: form.endDate, time: form.time, endTime: form.endTime, startsAt: start.toISOString(), endsAt: end.toISOString(), venue: form.venue.trim(), trainer: form.trainer.trim(), capacity, deliveryMethod: form.deliveryMethod, notes: form.notes }));
       return () => patch(() => before);
     }, () => workflowRequest<{ reinvited: number }>(`/training-sessions/${session.id}/details`, { title: form.title, category: form.category, dateStart: start.toISOString(), dateEnd: end.toISOString(), trainerName: form.trainer, venue: form.venue, capacity, deliveryMethod: form.deliveryMethod, notes: form.notes }, "PATCH"), { ids: [session.id] });
     setBusy(false);
@@ -318,9 +319,10 @@ function DetailsPanel({ session, phase, patch, showNotice, onRefresh, onDelete }
       <label className="field"><span>Category</span><select value={form.category} onChange={event => set("category")(event.target.value)}>{categories.map(value => <option key={value}>{value}</option>)}</select></label>
       <label className="field"><span>Delivery</span><select value={form.deliveryMethod} onChange={event => set("deliveryMethod")(event.target.value)}>{methods.map(value => <option key={value}>{value}</option>)}</select></label>
       <div className="manage-details-when span-2">
-        <label className="field"><span>Date</span><input type="date" value={form.date} onChange={event => set("date")(event.target.value)} required /></label>
-        <label className="field"><span>Starts</span><input type="time" value={form.time} onChange={event => set("time")(event.target.value)} required /></label>
-        <label className="field"><span>Ends</span><input type="time" value={form.endTime} onChange={event => set("endTime")(event.target.value)} required /></label>
+        <label className="field"><span>Start date</span><input type="date" value={form.date} onChange={event => { const value = event.target.value; setForm(current => ({ ...current, date: value, endDate: current.endDate === current.date || current.endDate < value ? value : current.endDate })); }} required /></label>
+        <label className="field"><span>End date</span><input type="date" value={form.endDate} min={form.date} onChange={event => set("endDate")(event.target.value)} required /></label>
+        <label className="field"><span>{form.endDate > form.date ? "Daily start" : "Starts"}</span><input type="time" value={form.time} onChange={event => set("time")(event.target.value)} required /></label>
+        <label className="field"><span>{form.endDate > form.date ? "Daily end" : "Ends"}</span><input type="time" value={form.endTime} onChange={event => set("endTime")(event.target.value)} required /></label>
       </div>
       {invited && <p className="manage-details-warn span-2"><CalendarPlus size={15} />Everyone already invited gets a new invitation with the new date and time when you save.</p>}
       <label className="field"><span>Venue</span><input value={form.venue} onChange={event => set("venue")(event.target.value)} required /></label>

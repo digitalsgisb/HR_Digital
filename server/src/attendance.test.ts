@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createApp } from "./app.js";
 import { env } from "./env.js";
-import { attendanceWindow, finalizeTrainingAttendance, normalizeAttendanceName, publicAttendanceSession, sessionHours } from "./attendance.js";
+import { attendanceWindow, finalizeTrainingAttendance, normalizeAttendanceName, publicAttendanceSession, sessionHours, trainingDayCount } from "./attendance.js";
 import { installTrainingFixture } from "./training-fixture.js";
 
 test("attendance timing and name comparison use stable employee details", () => {
@@ -11,6 +11,8 @@ test("attendance timing and name comparison use stable employee details", () => 
   assert.equal(window.opensAt.toISOString(),"2026-10-22T00:30:00.000Z");
   assert.equal(window.closesAt.toISOString(),"2026-10-22T06:00:00.000Z");
   assert.equal(sessionHours(start,end),3);
+  assert.equal(sessionHours(new Date("2026-12-07T01:00Z"),new Date("2026-12-09T09:00Z")),24,"three days of 9am-5pm count 8 hours a day");
+  assert.equal(trainingDayCount(new Date("2026-12-07T01:00Z"),new Date("2026-12-09T09:00Z")),3);
   assert.equal(normalizeAttendanceName("  QA   Participant "),normalizeAttendanceName("qa participant"));
   assert.throws(()=>attendanceWindow({dateStart:start,dateEnd:null}),/end time/);
 });

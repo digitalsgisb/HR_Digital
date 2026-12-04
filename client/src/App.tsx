@@ -299,10 +299,10 @@ function AdminApp() {
           {activeView === "employees" && <EmployeesDatabase showNotice={setNotice} onAssignmentsChanged={() => { void loadTraining(); }} />}
           {activeView === "training-overview" && <TrainingOverview dashboard={dashboard} sessions={calendarSessions} navigate={navigate} />}
           {activeView === "training-calendar" && <TrainingCalendar onTrack={openTracker} onOpenTraining={openTrainingPage} sessions={calendarSessions} selectedDate={selectedDate} setSelectedDate={setSelectedDate} navigate={navigate} onDelete={deleteTraining} onRefresh={() => { void loadTraining(true); api.getDashboard().then(setDashboard).catch(() => {}); }} />}
-          {activeView === "training-planner" && <TrainingPlanner initialDate={selectedDate} onCreate={(session, message) => {
-            setCalendarSessions((current) => [...current, session]); setSelectedDate(session.date);
-            setNotice(message); setTrainingError(""); api.getDashboard().then(setDashboard).catch(() => {}); navigate("training-calendar");
-          }} />}
+          {activeView === "training-planner" && <TrainingPlanner initialDate={selectedDate}
+            onCreate={(draft) => { setCalendarSessions((current) => [...current, draft]); setSelectedDate(draft.date); setTrainingError(""); navigate("training-calendar"); }}
+            onSaved={(draftId, session, message) => { setCalendarSessions((current) => current.map((item) => item.id === draftId ? session : item)); setNotice(message); api.getDashboard().then(setDashboard).catch(() => {}); }}
+            onFailed={(draftId, message) => { setCalendarSessions((current) => current.filter((item) => item.id !== draftId)); setNotice(message); navigate("training-planner"); }} />}
           {activeView === "training-records" && <ManageTraining sessions={calendarSessions} setSessions={setCalendarSessions} showNotice={setNotice} onDelete={deleteTraining} request={trainingPage} onRequestHandled={() => setTrainingPage(null)} onRefresh={() => { void loadTraining(true); api.getDashboard().then(setDashboard).catch(() => {}); }} />}
           {activeView === "email-overview" && <EmailOverview onOpen={view => view === "email-tracker" ? openTracker(null) : navigate(view)}/>}
           {activeView === "email-tracker" && <TrainingEmailTracker key={tracker.visit} initialSessionId={tracker.sessionId} showNotice={setNotice}/>}
