@@ -1,6 +1,6 @@
 import {publicTrainingPage,publicTrainingStyles,portalFacts,portalHead} from "./public-training-ui.js";
 import {trainingDetailsPage, type PublicTrainingDetails} from "./training-details-view.js";
-import { departmentWithHod } from "./department-hod.js";
+import { employeeWithHod } from "./department-hod.js";
 import { participantFields, reviewerFields, evaluationSchema, reviewSchema, missingFields, reviewDueDate, resolvedHod, resolvedHodName, withoutInapplicable, evaluationOpensAt, orderedParticipantAnswers, orderedReviewAnswers, EVALUATION_COMPANY, type EvaluationField } from "./training-evaluation.js";
 import { actionBar, evaluationScript, renderAnswerList, renderAttachments, renderQuestion, renderTextQuestion } from "./evaluation-form.js";
 import { evaluationPdf, evaluationPdfName } from "./evaluation-pdf.js";
@@ -16,7 +16,7 @@ export const summarySchema = z.object({ learning: z.string().trim().max(20000).d
 export const trainingPortalUrl = (path: string) => new URL(path, attendanceUrl("placeholder")).toString();
 export function createTrainingReviewRouter() { const router = Router();
 router.get("/training-summaries/:id/pdf",async(req,res,next)=>{try{
- const record=await prisma.trainingCompletion.findUnique({where:{id:String(req.params.id)},include:{employee:{include:{department:departmentWithHod}},session:{include:{course:true}}}});
+ const record=await prisma.trainingCompletion.findUnique({where:{id:String(req.params.id)},include:{employee:{include:{...employeeWithHod}},session:{include:{course:true}}}});
  if(!record?.summarySubmittedAt) throw new AttendanceError(404,"This evaluation has not been submitted yet.");
  res.set("Cache-Control","no-store").type("pdf").set("Content-Disposition",`${req.query.download?"attachment":"inline"}; filename="${evaluationPdfName(record)}"`).send(await evaluationPdf(record));
 }catch(e){next(e);}});
@@ -33,7 +33,7 @@ router.get("/training-summaries/status",async(_req,res,next)=>{try{
 }catch(e){next(e);}});
 router.put("/training-summaries/:id/comments",async(req,res,next)=>{try{const input=z.object({hrComments:z.string().max(20000)}).parse(req.body);await prisma.trainingCompletion.update({where:{id:String(req.params.id)},data:input});res.json({message:"HR comments saved."});}catch(e){next(e);}});
  router.get("/training-summaries", async (_req, res, next) => { try {
-    const records = await prisma.trainingCompletion.findMany({ where: { session: { archivedAt: null } }, include: { employee: {include:{department:departmentWithHod}}, session: { include: { course: true, emailJobs: { where: { kind: "HOD_SUMMARY" }, select: { employeeId: true, status: true, lastError: true } } } } }, orderBy: { session: { dateStart: "desc" } } });
+    const records = await prisma.trainingCompletion.findMany({ where: { session: { archivedAt: null } }, include: { employee: {include:{...employeeWithHod}}, session: { include: { course: true, emailJobs: { where: { kind: "HOD_SUMMARY" }, select: { employeeId: true, status: true, lastError: true } } } } }, orderBy: { session: { dateStart: "desc" } } });
     res.json(records.map(r => ({ id: r.id, employeeId: r.employee.employeeId, name: r.employee.name || r.employee.employeeId, hodEmail: resolvedHod(r.employee), department: r.employee.department?.name || "", evaluation: r.evaluation, answers: orderedParticipantAnswers(r), reviewAnswers: r.reviewSubmittedAt ? orderedReviewAnswers(r.review) : [], review: r.review, reviewSubmittedAt:r.reviewSubmittedAt, reviewDueAt:r.session.dateEnd?reviewDueDate(r.session.dateEnd):null, hrComments:r.hrComments, training: r.session.course.name, dateEnd: r.session.dateEnd, evaluationOpensAt: r.session.dateEnd ? evaluationOpensAt(r.session.dateEnd, r.session.evaluationOpenedAt) : null, attendance: r.status, employeeStatus:r.employee.status, submittedAt: r.summarySubmittedAt, learning: r.summaryLearning, application: r.summaryApplication, feedback: r.summaryFeedback, notes: r.summaryNotes, attachments: r.summaryAttachments || [], delivery: r.session.emailJobs.find(j => j.employeeId === r.employeeId) || null, url: trainingPortalUrl(`/training/summary/${r.summaryToken}`) })));
 }
 catch (e) {
@@ -109,7 +109,7 @@ async function loadReview(value:unknown){
  if(!record||record.session.archivedAt||!record.session.dateEnd||!["REQUIRED","COMPLETED"].includes(record.status)||record.employee.status!=="ACTIVE") throw new AttendanceError(404,"This review is unavailable. Contact HR.");
  return record;
 }
-async function loadSummary(value: unknown) { const record = await prisma.trainingCompletion.findUnique({ where: { summaryToken: token(value) }, include: { employee: {include:{department:departmentWithHod}}, session: { include: { course: true } } } }); if (!record || record.session.archivedAt || !["REQUIRED", "COMPLETED"].includes(record.status) || record.employee.status !== "ACTIVE")
+async function loadSummary(value: unknown) { const record = await prisma.trainingCompletion.findUnique({ where: { summaryToken: token(value) }, include: { employee: {include:{...employeeWithHod}}, session: { include: { course: true } } } }); if (!record || record.session.archivedAt || !["REQUIRED", "COMPLETED"].includes(record.status) || record.employee.status !== "ACTIVE")
         throw new AttendanceError(404, "This training summary is unavailable. Contact HR."); if (!record.session.dateEnd || evaluationOpensAt(record.session.dateEnd, record.session.evaluationOpenedAt) > new Date())
         throw new AttendanceError(409, "The evaluation opens 30 minutes before the training ends."); return record; }
 const evaluationShell = (body: string) => publicTrainingPage(body, { title: "Training evaluation", section: "Training evaluation", variant: "evaluation" });

@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma.js";
 import { AttendanceError } from "./attendance.js";
-import { departmentWithHod } from "./department-hod.js";
+import { employeeWithHod } from "./department-hod.js";
 import { tripLinkDelivery } from "./fleet-email.js";
 
 export const SLOT_MS = 30 * 60000;
@@ -172,7 +172,7 @@ export function createVehicleBookingRouter({ guest = false } = {}) {
   hr.post("/vehicle-bookings", async (req, res, next) => {
     try {
       const input = detailsSchema.merge(windowSchema).extend({ employeeId: z.string().trim().min(1).max(100) }).parse(req.body);
-      const employee = await prisma.employee.findFirst({ where: { employeeId: { equals: input.employeeId, mode: "insensitive" }, status: "ACTIVE" }, include: { department: departmentWithHod } });
+      const employee = await prisma.employee.findFirst({ where: { employeeId: { equals: input.employeeId, mode: "insensitive" }, status: "ACTIVE" }, include: { ...employeeWithHod } });
       if (!employee?.name) throw new AttendanceError(400, "Choose an active employee.");
       const window = bookingWindow(input.startAt, input.endAt);
       const { employeeId: _employee, startAt: _start, endAt: _end, ...details } = input;

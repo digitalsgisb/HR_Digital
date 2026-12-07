@@ -4,7 +4,7 @@ import { CurrentUsageCards, RemoveVehicleUsage, isOpenVehicleUsage } from "./Veh
 import { CompleteTripForm, StartTripForm, VehicleFormPhoto } from "./TripForms";
 import { VehicleBookings } from "./VehicleBookings";
 import { FleetBoard } from "./FleetBoard";
-import { DepartmentHods } from "./DepartmentHods";
+import { OrgChart } from "./DepartmentHods";
 import { MaintenancePage } from "./MaintenancePanel";
 import { TrainingSummaries } from "./TrainingSummaries";
 import { ProductionRosterImport } from "./ProductionRosterImport";
@@ -74,7 +74,7 @@ const viewMeta: Record<View, { title: string }> = {
   "fleet-board": { title: "Live board" },
   "fleet-qr": { title: "Fleet QR" },
   "fleet-maintenance": { title: "Maintenance history" },
-  "department-hods": { title: "Org chart & HODs" },
+  "department-hods": { title: "Org chart" },
   "fleet-status": { title: "Vehicle status" },
   "fleet-registry": { title: "Manage cars" },
   "usage-history": { title: "Trip history" },
@@ -98,7 +98,6 @@ const emailNav: Array<{id:View;label:string;icon:LucideIcon}> = [
   {id:"email-overview",label:"Overview",icon:LayoutDashboard},
   {id:"email-automation",label:"Email templates",icon:FileText},
   {id:"email-delivery",label:"Delivery status",icon:MailCheck},
-  {id:"department-hods",label:"Org chart & HODs",icon:Network},
   {id:"email-settings",label:"Connection settings",icon:Settings2},
 ];
 
@@ -311,7 +310,7 @@ function AdminApp() {
           {activeView === "email-automation" && <EmailAutomation showNotice={setNotice} />}
           {activeView === "notes-library" && <NotesLibrary showNotice={setNotice} />}
           {activeView === "fleet" && <FleetTracker showNotice={setNotice} initialVehicleId={initialVehicleId} onOpenRegistry={() => navigate("fleet-registry")} onOpenHistory={openHistory} />}
-          {activeView === "department-hods" && <DepartmentHods />}
+          {activeView === "department-hods" && <OrgChart />}
           {activeView === "fleet-maintenance" && <MaintenancePage />}
           {activeView === "fleet-board" && <FleetBoard />}
           {activeView === "fleet-qr" && <FleetQrPage />}
@@ -347,6 +346,7 @@ function Sidebar({ isAdmin, emailOpen,onEmailToggle,activeView, trainingOpen, fl
       <nav className="primary-nav" aria-label="Primary navigation">
         <NavButton icon={LayoutDashboard} label="Dashboard" active={activeView === "overview"} onClick={() => onNavigate("overview")} />
         <NavButton icon={UsersRound} label="Employees" active={activeView === "employees"} onClick={() => onNavigate("employees")} />
+        <NavButton icon={Network} label="Org chart" active={activeView === "department-hods"} onClick={() => onNavigate("department-hods")} />
         <button className={`nav-item nav-parent ${inTraining ? "active-parent" : ""}`} onClick={onTrainingToggle} aria-expanded={trainingOpen} aria-controls="training-navigation">
           <span className="nav-icon"><BookOpenCheck size={18} /></span><span>Training</span><ChevronDown className={trainingOpen ? "rotate" : ""} size={16} />
         </button>

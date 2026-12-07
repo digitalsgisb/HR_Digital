@@ -74,16 +74,11 @@ model Department {
   hodEmail  String?
   hodEmployeeId String?
   hodEmployee Employee? @relation("DepartmentHod", fields: [hodEmployeeId], references: [id], onDelete: SetNull)
-  /// The department this one reports to. A HOD's own training review goes to the HOD here.
-  parentId  String?
-  parent    Department?  @relation("DepartmentReportsTo", fields: [parentId], references: [id], onDelete: SetNull)
-  children  Department[] @relation("DepartmentReportsTo")
   employees Employee[]
   createdAt DateTime   @default(now())
   updatedAt DateTime   @updatedAt
 
   @@index([hodEmployeeId])
-  @@index([parentId])
 }
 
 model Employee {
@@ -100,6 +95,10 @@ model Employee {
   departmentId String
   department   Department           @relation(fields: [departmentId], references: [id])
   headedDepartments Department[] @relation("DepartmentHod")
+  /// Who this person reports to on the org chart. They review this person's training.
+  reportsToId  String?
+  reportsTo    Employee?  @relation("ReportsTo", fields: [reportsToId], references: [id], onDelete: SetNull)
+  reports      Employee[] @relation("ReportsTo")
   section      String?
   group        String?
   line         String?
@@ -112,6 +111,7 @@ model Employee {
 
   @@index([departmentId])
   @@index([status])
+  @@index([reportsToId])
 }
 
 model TrainingCourse {

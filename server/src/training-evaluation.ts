@@ -71,30 +71,26 @@ export function reviewDueDate(end: Date) {
   local.setUTCDate(Math.min(day, last)); return new Date(local.getTime() - 8 * 3600000);
 }
 type HodPerson = { name?: string | null; employeeId: string; email?: string | null; status: string };
-type HodDepartment = { hodName?: string | null; hodEmail?: string | null; hodEmployeeId?: string | null; hodEmployee?: HodPerson | null; parent?: HodDepartment | null };
-type HodContact = { id?: string; email?: string | null; hodName?: string | null; hodEmail?: string | null; department?: HodDepartment | null };
-/** Whose HOD reviews this person: their department's, or, when they lead that department themself, the next one up its "reports to" line. */
-export function reviewingDepartment(person: HodContact) {
-  const ownEmail = person.email?.trim().toLowerCase(), seen = new Set<HodDepartment>();
-  for (let department = person.department; department && !seen.has(department); department = department.parent) {
-    seen.add(department);
-    const leadsIt = department.hodEmployeeId ? !!person.id && department.hodEmployeeId === person.id : !!ownEmail && department.hodEmail?.trim().toLowerCase() === ownEmail;
-    if (!leadsIt) return department;
-  }
-  return null;
+type HodDepartment = { hodName?: string | null; hodEmail?: string | null; hodEmployeeId?: string | null; hodEmployee?: HodPerson | null };
+type HodContact = { id?: string; email?: string | null; hodName?: string | null; hodEmail?: string | null; department?: HodDepartment | null; reportsTo?: HodPerson | null };
+type Reviewer = { name: string; email: string } | null;
+/**
+ * Who reviews this person's training, in order: the HOD written on their profile, the person they
+ * report to on the org chart, then their department's HOD. A department's HOD never reviews themself.
+ */
+export function trainingReviewer(person: HodContact): Reviewer {
+  if (person.hodEmail?.trim()) return { name: person.hodName?.trim() || person.hodEmail.trim(), email: person.hodEmail.trim() };
+  const active = (row?: HodPerson | null): Reviewer => row?.status === "ACTIVE" ? { name: row.name || row.employeeId, email: row.email?.trim() || "" } : null;
+  if (person.reportsTo) return active(person.reportsTo);
+  const department = person.department, ownEmail = person.email?.trim().toLowerCase();
+  if (!department) return null;
+  if (department.hodEmployeeId) return department.hodEmployeeId === person.id ? null : active(department.hodEmployee);
+  const email = department.hodEmail?.trim() || "";
+  if ((!email && !department.hodName) || (email && email.toLowerCase() === ownEmail)) return null;
+  return { name: department.hodName || email, email };
 }
-export function resolvedHod(person: HodContact) {
-  if (person.hodEmail?.trim()) return person.hodEmail.trim();
-  const department = reviewingDepartment(person);
-  if (department?.hodEmployeeId) return department.hodEmployee?.status === "ACTIVE" ? department.hodEmployee.email?.trim() || "" : "";
-  return department?.hodEmail?.trim() || "";
-}
-export function resolvedHodName(person: HodContact) {
-  if (person.hodEmail?.trim()) return person.hodName?.trim() || person.hodEmail.trim();
-  const department = reviewingDepartment(person);
-  if(department?.hodEmployeeId) return department.hodEmployee?.status === "ACTIVE" ? department.hodEmployee.name || department.hodEmployee.employeeId : "";
-  return department?.hodName || department?.hodEmail || "";
-}
+export function resolvedHod(person: HodContact) { return trainingReviewer(person)?.email || ""; }
+export function resolvedHodName(person: HodContact) { return trainingReviewer(person)?.name || ""; }
 
 /** Section A in form order, with the two free-text questions (3 and 5) in place. Hidden follow-ups are left out. */
 export function orderedParticipantAnswers(r: { evaluation: unknown; summaryLearning: string | null; summaryApplication: string | null }) {

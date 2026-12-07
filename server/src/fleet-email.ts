@@ -3,7 +3,7 @@ import type { SendMailOptions } from "nodemailer";
 import { env } from "./env.js";
 import { prisma } from "./prisma.js";
 import { emailLogo, emailLogoCid } from "./email-template.js";
-import { departmentWithHod } from "./department-hod.js";
+import { employeeWithHod } from "./department-hod.js";
 import { resolvedHod, resolvedHodName } from "./training-evaluation.js";
 import { sendSmtpMail, trainingEmailReady } from "./training-email.js";
 
@@ -119,7 +119,7 @@ async function deliver(db: Db, sendMail: Send, tripId: string, kind: FleetEmailK
   // Notices describe a change, so they also go out for closed bookings; links and reminders only while open.
   const statuses: readonly string[] = kind === "link" ? linkStatuses : openStatuses;
   if ((kind === "link" || kind === "reminder") && (trip.archivedAt || !statuses.includes(trip.status))) return { sent: false as const, reason: "closed" };
-  const employee = await db.employee.findFirst({ where: { employeeId: trip.driverEmployeeId }, include: { department: departmentWithHod } });
+  const employee = await db.employee.findFirst({ where: { employeeId: trip.driverEmployeeId }, include: { ...employeeWithHod } });
   const recipient = employee?.status === "ACTIVE" ? tripLinkRecipient(employee) : null;
   if (!recipient) return { sent: false as const, reason: "no-recipient" };
   const content = renderFleetTripEmail(kind, trip, recipient, fleetPageUrl(), trip.returnRemindersSent + 1);

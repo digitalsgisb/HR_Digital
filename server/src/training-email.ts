@@ -1,4 +1,4 @@
-import { departmentWithHod } from "./department-hod.js";
+import { employeeWithHod } from "./department-hod.js";
 import { EVALUATION_OPENS_BEFORE_END_MS } from "./training-evaluation.js";
 import { trainingEmailTemplate, renderConfiguredTrainingEmail, trainingEmailCopies } from "./training-email-templates.js";
 import { answerText, participantFields, resolvedHod, resolvedHodName } from "./training-evaluation.js";
@@ -90,7 +90,7 @@ export async function processTrainingEmails(now = new Date(), db = prisma, sendM
     const claimToken = randomUUID();
     const claimed = await db.trainingEmailJob.updateMany({ where: { id: candidate.id, status: "PENDING", dueAt: { lte: now }, expiresAt: { gt: now }, attempts: { lt: 5 }, session: { archivedAt: null } }, data: { status: "SENDING", claimToken, lockedAt: new Date(), attempts: { increment: 1 } } });
     if (!claimed.count) continue;
-    const job = await db.trainingEmailJob.findUniqueOrThrow({ where: { id: candidate.id }, include: { employee: {include:{department:departmentWithHod}}, session: { include: { course: true, completions: true } } } });
+    const job = await db.trainingEmailJob.findUniqueOrThrow({ where: { id: candidate.id }, include: { employee: {include:{...employeeWithHod}}, session: { include: { course: true, completions: true } } } });
     const completion = job.session.completions.find(record => record.employeeId === job.employeeId);
     const hodEmail=resolvedHod(job.employee);
     // The three-month review is completed by the participant's HOD.

@@ -4,7 +4,7 @@ import { prisma } from "./prisma.js";
 import { AttendanceError, normalizeAttendanceName } from "./attendance.js";
 import { attachmentSchema } from "./training-portal.js";
 import { vehicleConditions } from "@hr-training/shared";
-import { departmentWithHod } from "./department-hod.js";
+import { employeeWithHod } from "./department-hod.js";
 import { tripLinkDelivery } from "./fleet-email.js";
 import { bookingWindow, checkInBooking, createBooking, scheduledStatuses } from "./vehicle-booking.js";
 const photoMissing = (photo: unknown) => typeof photo !== "string" || !photo.trim();
@@ -16,7 +16,7 @@ const identity = z.object({ driverEmployeeId: z.string().trim().min(1), driverNa
 // startAt omitted/null = "book now" (collect the key straight away); otherwise an advance booking.
 export const reservationSchema = identity.extend({ vehicleId: z.string().min(1), destination: z.string().trim().min(2).max(500), purpose: z.string().trim().min(2).max(1000), passengers: z.number().int().min(1).max(20).default(1), startAt: z.string().datetime().nullable().optional(), expectedReturnAt: z.string().datetime() });
 export const maintenanceSchema = z.object({ type: z.enum(["Scheduled service", "Repair", "Tyres", "Inspection", "Other"]), servicedAt: z.string().datetime(), odometer: z.number().int().min(0), workshop: z.string().trim().min(2).max(200), workCompleted: z.string().trim().min(2).max(10000), cost: z.number().min(0).max(9999999999.99), attachment: attachmentSchema.nullable().optional(), nextServiceAt: z.number().int().min(0).nullable(), nextServiceDate: z.string().datetime().nullable(), releaseVehicle: z.boolean().default(false) }).refine(v => v.nextServiceAt === null || v.nextServiceAt > v.odometer, "Next service mileage must exceed the recorded odometer.").refine(v => v.nextServiceDate === null || new Date(v.nextServiceDate) > new Date(v.servicedAt), "Next service date must be after the maintenance date.");
-export async function verifyDriver(input: z.infer<typeof identity>) { const employee = await prisma.employee.findFirst({ where: { employeeId: { equals: input.driverEmployeeId, mode: "insensitive" }, status: "ACTIVE" }, include: { department: departmentWithHod } }); if (!employee?.name || normalizeAttendanceName(employee.name) !== normalizeAttendanceName(input.driverName))
+export async function verifyDriver(input: z.infer<typeof identity>) { const employee = await prisma.employee.findFirst({ where: { employeeId: { equals: input.driverEmployeeId, mode: "insensitive" }, status: "ACTIVE" }, include: { ...employeeWithHod } }); if (!employee?.name || normalizeAttendanceName(employee.name) !== normalizeAttendanceName(input.driverName))
     throw new AttendanceError(400, "Employee ID and full name must match an active employee."); return employee; }
 /** `guest` builds the public /fleet/api router: employee routes only, no HR administration. */
 export function createFleetWorkflowRouter({ guest = false } = {}) {

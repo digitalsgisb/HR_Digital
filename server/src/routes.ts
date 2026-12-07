@@ -1,4 +1,4 @@
-import { departmentWithHod, hodEmployeeSelect } from "./department-hod.js";
+import { employeeWithHod, hodEmployeeSelect } from "./department-hod.js";
 import { locationFields, recordPing } from "./fleet-board.js";
 import { Router, type Request, type Response, type NextFunction } from "express";
 import multer from "multer";
@@ -353,7 +353,7 @@ export const createRouter = () => {
         prisma.trainingCompletion.findMany({
           where: { session: { archivedAt: null } },
           include: {
-            employee: { include: { department: departmentWithHod } },
+            employee: { include: { ...employeeWithHod } },
             session: { include: { course: true } }
           }
         }),
@@ -366,7 +366,7 @@ export const createRouter = () => {
         prisma.trainingCompletion.findMany({
           where: { session: { archivedAt: null }, completedAt: { not: null } },
           include: {
-            employee: { include: { department: departmentWithHod } },
+            employee: { include: { ...employeeWithHod } },
             session: { include: { course: true } }
           },
           orderBy: { completedAt: "desc" },
@@ -446,21 +446,23 @@ export const createRouter = () => {
     const row=await prisma.department.update({where:{id},data:{hodEmployeeId,hodName:null,hodEmail:null},include:{hodEmployee:{select:hodEmployeeSelect},_count:{select:{employees:true}}}});
     res.json(row);
   }));
-  router.put("/departments/:id/parent", asyncHandler(async (req, res) => {
-    const {parentId}=z.object({parentId:z.string().trim().min(1).nullable()}).parse(req.body);
+  router.put("/employees/:id/reports-to", asyncHandler(async (req, res) => {
+    const {reportsToId}=z.object({reportsToId:z.string().trim().min(1).nullable()}).parse(req.body);
     const id=routeParam(req.params.id);
-    if(!await prisma.department.findUnique({where:{id}})) throw new HttpError(404,"Department not found.");
-    if(parentId){
-      // Walk up from the new parent: meeting this department again would make a loop.
-      let current:string|null=parentId;
+    if(!await prisma.employee.findUnique({where:{id},select:{id:true}})) throw new HttpError(404,"Employee not found.");
+    if(reportsToId){
+      const boss=await prisma.employee.findUnique({where:{id:reportsToId},select:{status:true}});
+      if(!boss) throw new HttpError(404,"The person they report to was not found.");
+      if(boss.status!=="ACTIVE") throw new HttpError(409,"Choose an active employee to report to.");
+      // Walk up from the new boss: meeting this person again would make a loop.
+      let current:string|null=reportsToId;
       for(let steps=0;current&&steps<100;steps++){
-        if(current===id) throw new HttpError(409,"A department can't report to itself or to a department below it.");
-        const row:{parentId:string|null}|null=await prisma.department.findUnique({where:{id:current},select:{parentId:true}});
-        if(!row) throw new HttpError(404,"The department it reports to was not found.");
-        current=row.parentId;
+        if(current===id) throw new HttpError(409,"Someone can't report to themself or to a person who reports to them.");
+        const row:{reportsToId:string|null}|null=await prisma.employee.findUnique({where:{id:current},select:{reportsToId:true}});
+        current=row?.reportsToId??null;
       }
     }
-    const row=await prisma.department.update({where:{id},data:{parentId},include:{hodEmployee:{select:hodEmployeeSelect},_count:{select:{employees:true}}}});
+    const row=await prisma.employee.update({where:{id},data:{reportsToId},select:{id:true,reportsToId:true}});
     res.json(row);
   }));
   router.get(
@@ -480,7 +482,7 @@ export const createRouter = () => {
               }
             : {})
         },
-        include: { department: departmentWithHod },
+        include: { ...employeeWithHod },
         orderBy: { employeeId: "asc" },
       });
       res.json(employees);
@@ -510,7 +512,7 @@ export const createRouter = () => {
           role: input.role,
           status: input.status
         },
-        include: { department: departmentWithHod }
+        include: { ...employeeWithHod }
       });
       res.status(201).json(employee);
     })
@@ -541,7 +543,7 @@ export const createRouter = () => {
           role: input.role,
           status: input.status
         },
-        include: { department: departmentWithHod }
+        include: { ...employeeWithHod }
       });
       res.json(employee);
     })
@@ -610,7 +612,7 @@ export const createRouter = () => {
       let roster;
       try { roster = await parseProductionRoster(req.file.buffer); }
       catch (error) { throw new HttpError(400, error instanceof Error ? error.message : "The roster could not be read."); }
-      const employees = await prisma.employee.findMany({ where: { employeeId: { in: roster.rows.map(row => row.employeeId) } }, include: { department: departmentWithHod } });
+      const employees = await prisma.employee.findMany({ where: { employeeId: { in: roster.rows.map(row => row.employeeId) } }, include: { ...employeeWithHod } });
       res.json({ sheet: roster.sheet, rows: roster.rows.map(row => {
         const employee = employees.find(person => person.employeeId === row.employeeId);
         return { ...row, matched: !!employee && /^production$/i.test(employee.department.name.trim()), currentName: employee?.name ?? null };
@@ -625,7 +627,7 @@ export const createRouter = () => {
       if (new Set(input.rows.map(row => row.employeeId)).size !== input.rows.length) throw new HttpError(400, "Duplicate employee IDs.");
       await prisma.$transaction(async tx => {
         for (const row of input.rows) {
-          const employee = await tx.employee.findUnique({ where: { employeeId: row.employeeId }, include: { department: departmentWithHod } });
+          const employee = await tx.employee.findUnique({ where: { employeeId: row.employeeId }, include: { ...employeeWithHod } });
           if (!employee || !/^production$/i.test(employee.department.name.trim())) throw new HttpError(409, `Employee ${row.employeeId} must be in Production. Refresh the roster preview.`);
           await tx.employee.update({ where: { id: employee.id }, data: { section: row.section, line: row.line, group: row.group } });
         }
@@ -749,7 +751,7 @@ export const createRouter = () => {
     asyncHandler(async (_req, res) => {
       const sessions = await prisma.trainingSession.findMany({
         where: { archivedAt: null },
-        include: { course: true, completions: { include: { employee: { include: { department: departmentWithHod } } } }, _count: { select: { completions: true } } },
+        include: { course: true, completions: { include: { employee: { include: { ...employeeWithHod } } } }, _count: { select: { completions: true } } },
         orderBy: { dateStart: "desc" },
       });
       res.json(sessions);
@@ -770,7 +772,7 @@ export const createRouter = () => {
           trainerName: input.trainerName, venue: input.venue, capacity: input.capacity, deliveryMethod: input.deliveryMethod, notes:input.notes||null,
           attendanceEnabled: true, attendanceToken: randomBytes(24).toString("base64url"),
           completions: { create: input.participantEmployeeIds.map((employeeId) => ({ employeeId, status: "REQUIRED" })) }
-        }, include: { course: true, completions: { include: { employee: { include: { department: departmentWithHod } } } }, _count: { select: { completions: true } } } });
+        }, include: { course: true, completions: { include: { employee: { include: { ...employeeWithHod } } } }, _count: { select: { completions: true } } } });
         const emailDelivery = await queueTrainingEmails(tx, created, input.notifyParticipants);
         return { ...created, emailDelivery };
       });
@@ -827,7 +829,7 @@ export const createRouter = () => {
         include: {
           course: true,
           completions: {
-            include: { employee: { include: { department: departmentWithHod } } },
+            include: { employee: { include: { ...employeeWithHod } } },
             orderBy: { employee: { employeeId: "asc" } }
           }
         }

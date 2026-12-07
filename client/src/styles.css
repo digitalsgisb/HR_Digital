@@ -1995,7 +1995,16 @@ body.fleet-access-mode { min-height: 100svh; overflow: visible; }
 .org-route>div.is-missing{background:var(--amber-light)}.org-route>div.is-missing dd{color:#7a4c0c}
 .org-panel>.field{margin:16px 0}
 .org-message{margin:0 0 8px;color:var(--muted)}
-.org-panel .department-hod-form{border-top:1px solid var(--line);padding-top:6px}
+.org-column{display:grid;gap:22px;min-width:0}
+.org-teams{border-top:1px solid var(--line);padding-top:14px;margin-top:6px}
+.org-teams h4,.org-unassigned h3{margin:0 0 10px;font-size:var(--fs-md)}
+.org-teams ul,.org-unassigned ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.org-teams li,.org-unassigned li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border:1px solid var(--line);border-radius:var(--r-md)}
+.org-teams li span,.org-unassigned li span{min-width:0;font-weight:650;overflow-wrap:anywhere}
+.org-teams small,.org-unassigned small{display:block;margin-top:2px;color:var(--muted);font-weight:400}
+.org-teams .button,.org-unassigned .button{flex:none;padding:8px 12px}
+.org-unassigned>p{margin:0 0 12px;color:var(--muted);line-height:1.6}
+.org-unassigned li{background:var(--amber-light);border-color:transparent}
 @media(max-width:900px){.org-layout{grid-template-columns:1fr}.org-panel{position:static}}
 @media(max-width:600px){.org-branch{margin-left:8px}.org-branch>li{padding-left:16px}.org-branch>li::after{width:11px}}
 @media(prefers-reduced-motion:reduce){.org-node{transition:none}}
