@@ -10,7 +10,7 @@ type Values={subject:string;title:string;body:string;buttonLabel:string;cc:strin
 type Template=Values&{kind:string;label:string;updatedAt:string|null;defaults:Values};
 type Draft=Omit<Values,"cc"|"bcc">&{ccText:string;bccText:string};
 type TextField="subject"|"title"|"body"|"buttonLabel";
-const titles:Record<string,string>={INVITATION:"Training invitation",REMINDER:"Attendance reminder",FOLLOW_UP:"After-training evaluation",SUMMARY_REMINDER:"Evaluation reminder",HOD_SUMMARY:"Evaluation sent to HOD",SUPERIOR_REVIEW:"Three-month review"};
+const titles:Record<string,string>={INVITATION:"Training invitation",REMINDER:"Attendance reminder",FOLLOW_UP:"After-training evaluation",SUMMARY_REMINDER:"Evaluation reminder",HOD_SUMMARY:"Evaluation sent to HOD",SUPERIOR_REVIEW:"Three-month review",ABSENCE_NOTICE:"Absence notice"};
 const draftOf=(t:Values):Draft=>({subject:t.subject,title:t.title,body:t.body,buttonLabel:t.buttonLabel,ccHod:t.ccHod,ccSuperior:t.ccSuperior||false,ccParticipant:t.ccParticipant||false,ccEmployeeIds:t.ccEmployeeIds||[],replyTo:t.replyTo,ccText:t.cc.join(", "),bccText:t.bcc.join(", ")});
 const addresses=(v:string)=>[...new Set(v.split(/[,;\s]+/).map(s=>s.trim().toLowerCase()).filter(Boolean))];
 const payloadOf=(d:Draft):Values=>({subject:d.subject,title:d.title,body:d.body,buttonLabel:d.buttonLabel,ccHod:d.ccHod,ccSuperior:d.ccSuperior,ccParticipant:d.ccParticipant,ccEmployeeIds:d.ccEmployeeIds,replyTo:d.replyTo,cc:addresses(d.ccText),bcc:addresses(d.bccText)});

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { trainingEmailSchedule, eligibleTrainingEmailRecipient } from "./training-email-schedule.js";
 import { env } from "./env.js";
-import { ensureEvaluationEmails, processTrainingEmails } from "./training-email.js";
+import { ensureAbsenceNotices, ensureEvaluationEmails, processTrainingEmails } from "./training-email.js";
 import type { prisma } from "./prisma.js";
 
 test("training schedule uses Malaysia 08:00 and leaves evaluation emails to the post-training sweep", () => {
@@ -26,7 +26,7 @@ test("early sessions, late creation, historical plans and invalid recipients", (
 // This fixture models persistent conditional updates. No production database or
 // SMTP connection is used by these worker tests.
 function fixture() {
-  const row = { id: "job-1", sessionId: "session-1", employeeId: "employee-1", status: "PENDING", claimToken: null as string | null, lockedAt: null as Date | null, attempts: 0, kind: "INVITATION", expiresAt: new Date("2099-02-01"), dueAt: new Date("2025-01-01"), sentAt: null as Date | null, lastError: null as string | null, employee: { email: "person@example.test", status: "ACTIVE", name: "Person", employeeId: "EMP-1" }, session: { archivedAt: null as Date | null, dateStart: new Date("2099-01-02T01:00Z"), dateEnd: new Date("2099-01-02T04:00Z"), course: { name: "Safety" }, venue: "Training room", trainerName: "Trainer", detailsToken:"details-token-for-test-123456", attendanceToken:"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", completions: [{ employeeId: "employee-1", status: "REQUIRED",summaryToken:"summary-token-for-test-123456",summarySubmittedAt:null as Date|null }] } };
+  const row = { id: "job-1", sessionId: "session-1", employeeId: "employee-1", status: "PENDING", claimToken: null as string | null, lockedAt: null as Date | null, attempts: 0, kind: "INVITATION", expiresAt: new Date("2099-02-01"), dueAt: new Date("2025-01-01"), sentAt: null as Date | null, lastError: null as string | null, employee: { email: "person@example.test", status: "ACTIVE", name: "Person", employeeId: "EMP-1" }, session: { archivedAt: null as Date | null, dateStart: new Date("2099-01-02T01:00Z"), dateEnd: new Date("2099-01-02T04:00Z"), course: { name: "Safety" }, venue: "Training room", trainerName: "Trainer", detailsToken:"details-token-for-test-123456", attendanceToken:"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", completions: [{ employeeId: "employee-1", status: "REQUIRED",checkedInAt:new Date("2099-01-02T01:00Z") as Date|null,summaryToken:"summary-token-for-test-123456",summarySubmittedAt:null as Date|null }] } };
   const matches = (where: any) => (!where.id || where.id === row.id) && (typeof where.status === "string" ? row.status === where.status : !where.status?.in || where.status.in.includes(row.status)) && (!where.claimToken || where.claimToken === row.claimToken) && (!where.expiresAt?.lte || row.expiresAt <= where.expiresAt.lte) && (!where.attempts?.gte || row.attempts >= where.attempts.gte) && (!where.attempts?.lt || row.attempts < where.attempts.lt) && (!where.dueAt?.lte || row.dueAt <= where.dueAt.lte) && (!where.expiresAt?.gt || row.expiresAt > where.expiresAt.gt) && (!where.lockedAt || (!!row.lockedAt && row.lockedAt < where.lockedAt.lt)) && (!where.session || !row.session.archivedAt);
   const events: any[] = []; const upserts: any[] = [];
   const db = { trainingEmailTemplate:{findUnique:async()=>null}, trainingEmailEvent:{async create({data}:any){events.push(data);return data;}, async count({where}:any){return events.filter(event=>event.jobId===where.jobId&&event.outcome===where.outcome).length;}}, trainingEmailJob: {
@@ -204,20 +204,52 @@ test("from the fifth evaluation reminder the HOD and superior are copied",async(
  }finally{Object.assign(env,old);}
 });
 
-test("sweep asks every non-excluded participant from 30 minutes before training ends, regardless of check-in or notify",async()=>{
+test("sweep asks only participants who checked in (or HR marked attended) from 30 minutes before training ends",async()=>{
  const now=new Date("2026-11-23T02:00:00Z");
- const completion=(employeeId:string,status="REQUIRED",email:string|null=`${employeeId}@example.test`)=>({sessionId:"s1",employeeId,status,employee:{email,status:"ACTIVE"}});
+ const completion=(employeeId:string,status="REQUIRED",email:string|null=`${employeeId}@example.test`,checkedInAt:Date|null=new Date("2026-11-23T01:00:00Z"))=>({sessionId:"s1",employeeId,status,checkedInAt,employee:{email,status:"ACTIVE"}});
  let where:any;const upserts:any[]=[];
  const jobs=[{sessionId:"s1",employeeId:"pending",kind:"FOLLOW_UP",status:"PENDING"},{sessionId:"s1",employeeId:"cancelled",kind:"FOLLOW_UP",status:"CANCELLED"},{sessionId:"s1",employeeId:"restored",kind:"FOLLOW_UP",status:"SENT"},{sessionId:"s1",employeeId:"restored",kind:"SUMMARY_REMINDER",status:"CANCELLED"},{sessionId:"s1",employeeId:"reminding",kind:"FOLLOW_UP",status:"SENT"},{sessionId:"s1",employeeId:"reminding",kind:"SUMMARY_REMINDER",status:"PENDING"}];
- const db={trainingCompletion:{async findMany(args:any){where=args.where;return [completion("new"),completion("never-checked-in","REQUIRED"),completion("bad-email","REQUIRED","not-an-email"),completion("pending"),completion("cancelled"),completion("restored","COMPLETED"),completion("reminding")];}},
+ const db={trainingCompletion:{async findMany(args:any){where=args.where;return [completion("new"),completion("never-checked-in","REQUIRED",undefined,null),completion("marked-attended","COMPLETED",undefined,null),completion("bad-email","REQUIRED","not-an-email"),completion("pending"),completion("cancelled"),completion("restored","COMPLETED"),completion("reminding")];}},
   trainingEmailJob:{async findMany(){return jobs;},async upsert(args:any){upserts.push(args);return {};}}} as unknown as typeof prisma;
  const queued=await ensureEvaluationEmails(db,now);
  assert.deepEqual(where.status,{in:["REQUIRED","COMPLETED"]});assert.equal(where.summarySubmittedAt,null);assert.deepEqual(where.session,{archivedAt:null,dateEnd:{not:null},OR:[{dateEnd:{lte:new Date(now.getTime()+30*60000)}},{evaluationOpenedAt:{lte:now}}]});
+ assert.deepEqual(where.OR,[{checkedInAt:{not:null}},{status:"COMPLETED"}]);
  assert.equal(queued,4);
  const byEmployee=Object.fromEntries(upserts.map(u=>[u.where.sessionId_employeeId_kind.employeeId,u]));
- assert.deepEqual(Object.keys(byEmployee).sort(),["cancelled","never-checked-in","new","restored"]);
+ assert.deepEqual(Object.keys(byEmployee).sort(),["cancelled","marked-attended","new","restored"]);
  assert.equal(byEmployee.new.create.kind,"FOLLOW_UP");assert.equal(byEmployee.new.create.dueAt,now);assert.equal(byEmployee.new.create.recipient,"new@example.test");
  assert.equal(byEmployee.cancelled.update.status,"PENDING");assert.equal(byEmployee.cancelled.where.sessionId_employeeId_kind.kind,"FOLLOW_UP");
  // Already asked once: resume reminders rather than re-sending the request. Mon 23 Nov + 3 = Thu 26 Nov 09:00 MYT.
  assert.equal(byEmployee.restored.where.sessionId_employeeId_kind.kind,"SUMMARY_REMINDER");assert.equal(byEmployee.restored.update.dueAt.toISOString(),"2026-11-26T01:00:00.000Z");
+});
+
+test("people who never checked in get one absence notice a week after training, not an evaluation",async()=>{
+ const now=new Date("2026-12-07T02:00:00Z");
+ let where:any;let created:any;
+ const row=(employeeId:string,extra:any={})=>({sessionId:"s1",employeeId,status:"REQUIRED",checkedInAt:null,employee:{email:` ${employeeId.toUpperCase()}@Example.test `,status:"ACTIVE"},...extra});
+ const db={trainingCompletion:{async findMany(args:any){where=args.where;return [row("absent"),row("late-check-in",{checkedInAt:new Date()}),row("no-email",{employee:{email:"bad",status:"ACTIVE"}})];}},
+  trainingEmailJob:{async createMany(args:any){created=args;return {count:args.data.length};}}} as unknown as typeof prisma;
+ assert.equal(await ensureAbsenceNotices(db,now),1);
+ assert.equal(where.status,"REQUIRED");assert.equal(where.checkedInAt,null);
+ assert.equal(where.session.dateEnd.lte.toISOString(),"2026-11-30T02:00:00.000Z");
+ assert.equal(where.session.dateEnd.gte.toISOString(),"2026-11-16T02:00:00.000Z");
+ assert.equal(created.skipDuplicates,true);
+ assert.deepEqual(created.data.map((job:any)=>[job.employeeId,job.kind,job.recipient]),[["absent","ABSENCE_NOTICE","absent@example.test"]]);
+});
+
+test("worker cancels an evaluation request for someone who never checked in, and an absence notice for someone who attended",async()=>{
+ const old={...env};
+ Object.assign(env,{emailTransport:"smtp",smtpHost:"smtp.example.test",smtpUser:"",smtpPassword:"",smtpFrom:"HR <hr@example.test>"});
+ try{
+  const request=fixture();request.row.kind="FOLLOW_UP";request.row.session.completions[0].checkedInAt=null;
+  const sent:any[]=[];
+  await processTrainingEmails(new Date(),request.db,async m=>{sent.push(m);return {};});
+  assert.equal(sent.length,0);assert.equal(request.row.status,"CANCELLED");assert.match(request.row.lastError!,/not checked in/);
+  const notice=fixture();notice.row.kind="ABSENCE_NOTICE";
+  await processTrainingEmails(new Date(),notice.db,async m=>{sent.push(m);return {};});
+  assert.equal(sent.length,0);assert.equal(notice.row.status,"CANCELLED");
+  const absent=fixture();absent.row.kind="ABSENCE_NOTICE";absent.row.session.completions[0].checkedInAt=null;
+  await processTrainingEmails(new Date(),absent.db,async m=>{sent.push(m);return {};});
+  assert.equal(sent.length,1);assert.equal(absent.row.status,"SENT");assert.match(sent[0].subject,/Absence recorded/);assert.match(sent[0].text,/no evaluation is needed/);
+ }finally{Object.assign(env,old);}
 });

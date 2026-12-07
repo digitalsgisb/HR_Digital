@@ -4,7 +4,7 @@ import { departmentWithHod } from "./department-hod.js";
 import { participantFields, reviewerFields, evaluationSchema, reviewSchema, missingFields, reviewDueDate, resolvedHod, resolvedHodName, withoutInapplicable, evaluationOpensAt, orderedParticipantAnswers, orderedReviewAnswers, EVALUATION_COMPANY, type EvaluationField } from "./training-evaluation.js";
 import { actionBar, evaluationScript, renderAnswerList, renderAttachments, renderQuestion, renderTextQuestion } from "./evaluation-form.js";
 import { evaluationPdf, evaluationPdfName } from "./evaluation-pdf.js";
-import { workingMorningFrom } from "./training-email-schedule.js";
+import { attendedWhere, workingMorningFrom } from "./training-email-schedule.js";
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "./prisma.js";
@@ -27,7 +27,7 @@ router.get("/training-summaries/:id/review-preview",async(req,res,next)=>{try{
  res.set("Cache-Control","no-store").set("X-Robots-Tag","noindex, nofollow").type("html").send(publicTrainingPage(reviewPage(record,false,true),{title:"Three-month review preview",section:"Training evaluation",variant:"evaluation",script:""}));
 }catch(e){next(e);}});
 router.get("/training-summaries/status",async(_req,res,next)=>{try{
- const now=new Date();const base={summarySubmittedAt:null,status:{in:["REQUIRED","COMPLETED"] as ("REQUIRED"|"COMPLETED")[]},employee:{status:"ACTIVE" as const}};
+ const now=new Date();const base={summarySubmittedAt:null,status:{in:["REQUIRED","COMPLETED"] as ("REQUIRED"|"COMPLETED")[]},employee:{status:"ACTIVE" as const},...attendedWhere};
  const [outstanding,overdue,submitted]=await Promise.all([prisma.trainingCompletion.count({where:{...base,session:{archivedAt:null,dateEnd:{lte:now}}}}),prisma.trainingCompletion.count({where:{...base,session:{archivedAt:null,dateEnd:{lte:new Date(now.getTime()-7*86400000)}}}}),prisma.trainingCompletion.count({where:{summarySubmittedAt:{not:null},session:{archivedAt:null}}})]);
  res.json({outstanding,overdue,submitted});
 }catch(e){next(e);}});

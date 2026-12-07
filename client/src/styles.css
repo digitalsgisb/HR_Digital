@@ -1345,6 +1345,7 @@ body.fleet-access-mode { min-height: 100svh; overflow: visible; }
 .participant-action.remove:hover{color:var(--danger);border-color:#e7b9b4;background:var(--danger-soft)}
 .participant-action:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 .journey-now.removed{color:var(--muted);background:var(--soft)}
+.journey-now.done{color:var(--muted);background:var(--soft)}
 .journey-row.removed .journey-rail{opacity:.45;filter:grayscale(1);transition:opacity var(--dur-state) var(--ease)}
 .journey-row.removed .journey-person strong{color:var(--muted)}
 .participant-remove-dialog h2{margin:0 0 18px;font-size:var(--fs-xl)}

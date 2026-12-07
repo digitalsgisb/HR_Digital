@@ -22,7 +22,9 @@ type Participant = {
 };
 type TrainingDetail = Omit<TrainingSummary, "participants"> & { ready: boolean; participants: Participant[] };
 
-export const trackerKinds: Array<[string, string]> = [["INVITATION", "Invitation"], ["REMINDER", "Day reminder"], ["FOLLOW_UP", "Evaluation request"], ["SUMMARY_REMINDER", "Evaluation reminders"], ["HOD_SUMMARY", "Copy to HOD"], ["SUPERIOR_REVIEW", "3-month review"]];
+export const trackerKinds: Array<[string, string]> = [["INVITATION", "Invitation"], ["REMINDER", "Day reminder"], ["FOLLOW_UP", "Evaluation request"], ["SUMMARY_REMINDER", "Evaluation reminders"], ["HOD_SUMMARY", "Copy to HOD"], ["SUPERIOR_REVIEW", "3-month review"], ["ABSENCE_NOTICE", "Absence notice"]];
+/** Checked in, or marked attended by HR. Only they are asked to evaluate. */
+const attendedTraining = (person: Pick<Participant, "checkedInAt" | "attendance">) => !!person.checkedInAt || person.attendance === "COMPLETED";
 const kindLabel = Object.fromEntries(trackerKinds);
 const phaseLabel: Record<Phase, string> = { UPCOMING: "Upcoming", IN_PROGRESS: "In progress", FOLLOW_UP: "Follow-up" };
 
@@ -108,7 +110,7 @@ function TrainingEmailDetail({ id, onBack, showNotice }: { id: string; onBack: (
   // The row changes at once; the server confirms in the background and a failure puts it back.
   const setRemoved = (person: Participant, removed: boolean) => {
     setError(""); setConfirmRemove(null);
-    const counted = person.employeeStatus === "ACTIVE";
+    const counted = person.employeeStatus === "ACTIVE" && (!ended || attendedTraining(person));
     const shift = (current: TrainingDetail, by: number) => counted ? {
       eligible: current.evaluations.eligible + by,
       submitted: current.evaluations.submitted + (person.summarySubmittedAt ? by : 0),
@@ -122,7 +124,7 @@ function TrainingEmailDetail({ id, onBack, showNotice }: { id: string; onBack: (
       } else {
         setData(current => current && { ...current, evaluations: shift(current, 1) });
         replacePerson(person.employeeId, current => ({ ...current, attendance: current.checkedInAt ? "COMPLETED" : "REQUIRED" }));
-        showNotice(`${person.name} restored. Evaluation reminders will resume.`);
+        showNotice(`${person.name} restored. ${attendedTraining(person) ? "Evaluation reminders will resume." : "Their absence notice will go out as scheduled."}`);
       }
       return () => {
         setData(current => current && { ...current, evaluations: shift(current, removed ? 1 : -1) });
@@ -134,7 +136,7 @@ function TrainingEmailDetail({ id, onBack, showNotice }: { id: string; onBack: (
     });
   };
   const ended = data ? new Date(data.dateEnd ?? data.dateStart).getTime() < Date.now() : false;
-  const outstanding = (person: Participant) => ended && !person.summarySubmittedAt && person.employeeStatus === "ACTIVE" && ["REQUIRED", "COMPLETED"].includes(person.attendance);
+  const outstanding = (person: Participant) => ended && !person.summarySubmittedAt && person.employeeStatus === "ACTIVE" && ["REQUIRED", "COMPLETED"].includes(person.attendance) && attendedTraining(person);
   const people = data?.participants.filter(person => filter === "all" || filter === "failed" && Object.values(person.emails).some(cell => cell.state === "FAILED") || filter === "outstanding" && outstanding(person) || filter === "no-email" && !person.email) ?? [];
   return <section className="page-stack">
     <div className="module-intro email-intro"><div><button className="tracker-back" onClick={onBack}><ArrowLeft size={15} />All training</button><h2>{data?.title ?? "Training tracker"}</h2>{data && <p>{day(data.dateStart)} · {data.venue || "Venue not recorded"} · {data.trainer || "Trainer not assigned"}</p>}</div><button className="button button-light" disabled={busy} onClick={() => void load()}><RefreshCw size={16} />Refresh</button></div>
@@ -150,7 +152,7 @@ function TrainingEmailDetail({ id, onBack, showNotice }: { id: string; onBack: (
         <div className="card"><span>Evaluations</span><strong>{data.evaluations.submitted}/{data.evaluations.eligible}</strong><small>{data.evaluations.outstanding} outstanding</small></div>
       </div>
       <section className="card data-card journey-card">
-        <div className="section-header tracker-table-head"><div><h3>Participant journeys</h3><p className="journey-sub">Each line follows one person from invitation to the 3-month review.</p></div><label className="field">Show<select value={filter} onChange={e => setFilter(e.target.value as typeof filter)}><option value="all">Everyone</option><option value="failed">Failed emails</option><option value="outstanding">Evaluation outstanding</option><option value="no-email">No email address</option></select></label></div>
+        <div className="section-header tracker-table-head"><div><h3>Participant journeys</h3><p className="journey-sub">Each line follows one person from invitation to the 3-month review. Anyone who doesn’t check in gets an absence notice a week after training instead of an evaluation.</p></div><label className="field">Show<select value={filter} onChange={e => setFilter(e.target.value as typeof filter)}><option value="all">Everyone</option><option value="failed">Failed emails</option><option value="outstanding">Evaluation outstanding</option><option value="no-email">No email address</option></select></label></div>
         <div className="journey-list">
           {people.length > 0 && <div className="journey-row journey-phases" aria-hidden="true"><span /><div className="journey-rail-grid"><span style={{ gridColumn: "1 / 3" }}>Before training</span><span style={{ gridColumn: "3 / 4" }}>Training day</span><span style={{ gridColumn: "4 / 9" }}>After training</span></div><span /></div>}
           {people.map(person => {
@@ -243,6 +245,25 @@ function journeyFor(person: Participant, training: TrainingDetail, ended: boolea
     : person.attendance === "COMPLETED" ? { ...day, status: "done", detail: "Marked attended", now: "" }
     : ended ? { ...day, status: "late", detail: "No check-in", now: "No check-in recorded" }
     : { ...day, status: "waiting", detail: shortDay(training.dateStart), now: `Training on ${shortDay(training.dateStart)}` };
+  // No check-in once training has ended: no evaluation, one absence notice a week later instead.
+  if (required && ended && !attendedTraining(person) && !person.summarySubmittedAt) {
+    const noEvaluation = (key: string, label: string): Stop => ({ key, label, status: "skipped", detail: "No check-in", now: "" });
+    const dueBy = new Date(new Date(training.dateEnd ?? training.dateStart).getTime() + 7 * 86400000).toISOString();
+    const notice: Stop = e.ABSENCE_NOTICE ? emailStop("ABSENCE_NOTICE", "Absence notice", e.ABSENCE_NOTICE, "Absence notice scheduled")
+      : { key: "ABSENCE_NOTICE", label: "Absence notice", status: "waiting", detail: `Due ${shortDay(dueBy)}`, now: `Absence notice on ${shortDay(dueBy)}` };
+    if (notice.status === "done") notice.now = "Absent, notice sent";
+    const stops: Stop[] = [
+      emailStop("INVITATION", "Invited", e.INVITATION, "Invitation scheduled"),
+      emailStop("REMINDER", "Reminded", e.REMINDER, "Day reminder scheduled"),
+      { ...attended, now: "" },
+      notice,
+      noEvaluation("SUMMARY_REMINDER", "Reminders"), noEvaluation("SUBMITTED", "Evaluation"), noEvaluation("HOD_SUMMARY", "Copy to HOD"), noEvaluation("SUPERIOR_REVIEW", "3-month review"),
+    ];
+    // The notice is where an absent person's journey ends, sent or not.
+    const next = stops.find(stop => stop.status === "failed") ?? (notice.status === "skipped" ? undefined : notice);
+    if (next) next.current = true;
+    return stops;
+  }
   const reminders = emailStop("SUMMARY_REMINDER", "Reminders", e.SUMMARY_REMINDER, "Waiting for evaluation");
   // Reminders stop once the evaluation is in.
   if (person.summarySubmittedAt && reminders.status === "waiting") Object.assign(reminders, { status: "done", detail: "Stopped after submission" });

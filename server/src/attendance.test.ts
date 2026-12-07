@@ -109,6 +109,9 @@ test("evaluation QR opens 30 minutes before the end and sends people to their ow
     const found=await (await fetch(origin+base+"/lookup?employeeId=qa-00")).json() as any;assert.equal(found.matches.length,2);assert.equal(found.matches[0].submitted,false);
     const start=(input:unknown)=>fetch(origin+base+"/start",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(input)});
     assert.equal((await start({employeeId:"qa-002",name:"Someone else",confirmed:true})).status,400);
+    // No check-in, no evaluation.
+    const absent=await start({employeeId:"qa-002",name:"qa without email",confirmed:true});assert.equal(absent.status,409);assert.match((await absent.json() as any).message,/no check-in/);
+    fixture.sessions.find((row:any)=>row.id===open.id)!.completions.find((record:any)=>record.employee.employeeId.toLowerCase()==="qa-002").checkedInAt=new Date();
     const ok=await start({employeeId:"qa-002",name:"qa without email",confirmed:true});assert.equal(ok.status,200);assert.match((await ok.json() as any).url,/^\/training\/summary\//);
     assert.equal((await fetch(origin+"/training/evaluate/not-a-real-token")).status,404);
     const script=await (await fetch(origin+"/training/evaluate/client.js")).text();assert.match(script,/dataset\.lookup/);assert.match(script,/location\.assign/);

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { renderTrainingEmail, type TrainingEmailDetails } from "./email-template.js";
 
-export const trainingEmailKinds = ["INVITATION", "REMINDER", "FOLLOW_UP", "SUMMARY_REMINDER", "HOD_SUMMARY", "SUPERIOR_REVIEW"] as const;
+export const trainingEmailKinds = ["INVITATION", "REMINDER", "FOLLOW_UP", "SUMMARY_REMINDER", "HOD_SUMMARY", "SUPERIOR_REVIEW", "ABSENCE_NOTICE"] as const;
 export type TrainingEmailTemplateKind = typeof trainingEmailKinds[number];
 export const emailVariables = {
   employee_name: "Employee name", training_name: "Training title", training_date: "Training date",
@@ -33,6 +33,7 @@ export const defaultTrainingEmailTemplates: TrainingEmailTemplateSettings[] = [
   { ...base, kind:"SUMMARY_REMINDER", label:"Outstanding evaluation reminder", subject:"Reminder: complete your training evaluation — {{training_name}}", title:"Reminder: complete your training evaluation", body:"We have not yet received your completed training evaluation. Please fill in Section A, add any notes or materials, and submit it. Reminders continue every three days until submission.", buttonLabel:"Complete training evaluation" },
   { ...base, kind:"HOD_SUMMARY", label:"Submitted evaluation to HOD", subject:"Training evaluation — {{training_name}} — {{employee_name}}", title:"A participant submitted their evaluation", body:"Please review the completed evaluation and materials from {{employee_name}} below. HR can also view this record in HR Digital.", buttonLabel:"View training details" },
   { ...base, kind:"SUPERIOR_REVIEW", label:"Three-month HOD review", subject:"Three-month evaluation — {{training_name}} — {{employee_name}}", title:"Complete the three-month training review", body:"Please complete Section B for {{employee_name}}, record the feedback session in Section C, and the skills-map update in Section D. Save drafts between stages. Reminders continue every three days until the review is submitted.", buttonLabel:"Complete three-month evaluation" },
+  { ...base, kind:"ABSENCE_NOTICE", label:"Absence acknowledgement", ccHod:true, subject:"Absence recorded — {{training_name}}", title:"We recorded you as absent from this training", body:"Our records show you did not check in to the training below, so you were marked absent and no evaluation is needed from you. If you did attend, or there is a reason for your absence HR should know about, please reply to this email or contact Human Resources.", buttonLabel:"View training details" },
 ];
 export function trainingEmailTemplate(kind: string, saved?: Partial<TrainingEmailTemplateInput> | null): TrainingEmailTemplateSettings {
   const defaults = defaultTrainingEmailTemplates.find(template => template.kind === kind);

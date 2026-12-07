@@ -53,3 +53,13 @@ export function workingMorningFrom(at: Date) {
   const sameDay = morningAfter(at, 0);
   return sameDay >= at ? sameDay : morningAfter(at, 1);
 }
+
+// Only people who attended are asked to evaluate: they checked in with the QR
+// code, or HR marked them as attended (COMPLETED).
+export const attendedTraining = (record: { checkedInAt: Date | null; status: string }) => !!record.checkedInAt || record.status === "COMPLETED";
+export const attendedWhere = { OR: [{ checkedInAt: { not: null } }, { status: "COMPLETED" as const }] };
+
+// People who never checked in get one absence notice a week after the training
+// ends instead of an evaluation request. Older trainings are not backfilled.
+export const ABSENCE_NOTICE_AFTER_DAYS = 7;
+export const ABSENCE_NOTICE_LOOKBACK_DAYS = 14;

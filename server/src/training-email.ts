@@ -13,7 +13,7 @@ import { env } from "./env.js";
 import { createSmtpTransport, smtpAuthIssues } from "./smtp-auth.js";
 import { prisma } from "./prisma.js";
 import { emailLogo, emailLogoCid } from "./email-template.js";
-import { ESCALATE_FROM_REMINDER, eligibleTrainingEmailRecipient, nextReminderAt, trainingEmailSchedule } from "./training-email-schedule.js";
+import { ABSENCE_NOTICE_AFTER_DAYS, ABSENCE_NOTICE_LOOKBACK_DAYS, ESCALATE_FROM_REMINDER, attendedTraining, attendedWhere, eligibleTrainingEmailRecipient, nextReminderAt, trainingEmailSchedule } from "./training-email-schedule.js";
 
 export const trainingEmailEnabled = () => process.env.EMAIL_AUTOMATION_ENABLED !== "false";
 export const trainingEmailReady = () => trainingEmailEnabled() && env.emailTransport === "smtp" && !!env.smtpHost && smtpAuthIssues(env).length === 0;
@@ -30,16 +30,16 @@ export async function queueTrainingEmails(tx: Prisma.TransactionClient, session:
 const FOREVER = new Date("9999-12-31");
 const activeJobStatuses = ["PENDING", "SENDING", "FAILED"];
 
-// Every participant HR has not excluded (ABSENT / EXCUSED / NOT_REQUIRED) is asked
-// to evaluate from 30 minutes before the training ends, whether or not they checked in and
-// whatever the plan's notify setting was. Run on every worker tick, this also
-// catches up past training, people added after the event and changed end dates.
+// Participants who attended (checked in, or marked attended by HR) are asked to
+// evaluate from 30 minutes before the training ends, whatever the plan's notify
+// setting was. Someone who checks in late is picked up on the next tick. Run on
+// every worker tick, this also catches up past training and changed end dates.
 export async function ensureEvaluationEmails(db = prisma, now = new Date()) {
   const outstanding = await db.trainingCompletion.findMany({
-    where: { summarySubmittedAt: null, status: { in: ["REQUIRED", "COMPLETED"] }, employee: { status: "ACTIVE", email: { not: null } }, session: { archivedAt: null, dateEnd: { not: null }, OR: [{ dateEnd: { lte: new Date(now.getTime() + EVALUATION_OPENS_BEFORE_END_MS) } }, { evaluationOpenedAt: { lte: now } }] } },
-    select: { sessionId: true, employeeId: true, status: true, employee: { select: { email: true, status: true } } }
+    where: { summarySubmittedAt: null, status: { in: ["REQUIRED", "COMPLETED"] }, ...attendedWhere, employee: { status: "ACTIVE", email: { not: null } }, session: { archivedAt: null, dateEnd: { not: null }, OR: [{ dateEnd: { lte: new Date(now.getTime() + EVALUATION_OPENS_BEFORE_END_MS) } }, { evaluationOpenedAt: { lte: now } }] } },
+    select: { sessionId: true, employeeId: true, status: true, checkedInAt: true, employee: { select: { email: true, status: true } } }
   });
-  const eligible = outstanding.filter(record => eligibleTrainingEmailRecipient(record.employee, record.status));
+  const eligible = outstanding.filter(record => attendedTraining(record) && eligibleTrainingEmailRecipient(record.employee, record.status));
   if (!eligible.length) return 0;
   const jobs = await db.trainingEmailJob.findMany({ where: { kind: { in: ["FOLLOW_UP", "SUMMARY_REMINDER"] }, sessionId: { in: [...new Set(eligible.map(record => record.sessionId))] } }, select: { sessionId: true, employeeId: true, kind: true, status: true } });
   let queued = 0;
@@ -56,6 +56,21 @@ export async function ensureEvaluationEmails(db = prisma, now = new Date()) {
     queued++;
   }
   return queued;
+}
+
+const DAY_MS = 86400000;
+// One absence notice per person who never checked in, a week after the training
+// ends. Trainings that ended long ago are not backfilled.
+export async function ensureAbsenceNotices(db = prisma, now = new Date()) {
+  const dueBefore = new Date(now.getTime() - ABSENCE_NOTICE_AFTER_DAYS * DAY_MS);
+  const absent = await db.trainingCompletion.findMany({
+    where: { status: "REQUIRED", checkedInAt: null, summarySubmittedAt: null, employee: { status: "ACTIVE", email: { not: null } }, session: { archivedAt: null, dateEnd: { lte: dueBefore, gte: new Date(dueBefore.getTime() - ABSENCE_NOTICE_LOOKBACK_DAYS * DAY_MS) } } },
+    select: { sessionId: true, employeeId: true, status: true, checkedInAt: true, employee: { select: { email: true, status: true } } }
+  });
+  const eligible = absent.filter(record => !attendedTraining(record) && eligibleTrainingEmailRecipient(record.employee, record.status));
+  if (!eligible.length) return 0;
+  const result = await db.trainingEmailJob.createMany({ data: eligible.map(record => ({ sessionId: record.sessionId, employeeId: record.employeeId, kind: "ABSENCE_NOTICE", recipient: record.employee.email!.trim().toLowerCase(), dueAt: now, expiresAt: new Date(now.getTime() + ABSENCE_NOTICE_LOOKBACK_DAYS * DAY_MS) })), skipDuplicates: true });
+  return result.count;
 }
 
 const transport = createSmtpTransport(env);
@@ -85,6 +100,11 @@ export async function processTrainingEmails(now = new Date(), db = prisma, sendM
     if (job.session.archivedAt || job.expiresAt <= new Date() || !completion || !(job.kind === "HOD_SUMMARY" || reviewAction ? !!completion.summarySubmittedAt && ["REQUIRED","COMPLETED"].includes(completion.status) && job.employee.status === "ACTIVE" : eligibleTrainingEmailRecipient(job.employee, completion.status))) {
       await db.trainingEmailJob.updateMany({ where: owned, data: { status: "CANCELLED", claimToken: null, lockedAt: null, lastError: "Training or participant is no longer eligible." } }); continue;
     }
+    // Evaluation emails need attendance; the absence notice needs its absence still to stand.
+    const absenceNotice = job.kind === "ABSENCE_NOTICE";
+    if ((["FOLLOW_UP","SUMMARY_REMINDER"].includes(job.kind) && !attendedTraining(completion)) || (absenceNotice && (attendedTraining(completion) || !!completion.summarySubmittedAt))) {
+      await db.trainingEmailJob.updateMany({ where: owned, data: { status: "CANCELLED", claimToken: null, lockedAt: null, lastError: absenceNotice ? "Participant attended, so no absence notice is needed." : "Participant has not checked in, so no evaluation is sent." } }); continue;
+    }
     if(reviewAction && completion.reviewSubmittedAt){await db.trainingEmailJob.updateMany({where:owned,data:{status:"CANCELLED",claimToken:null,lockedAt:null}});continue;}
     const summaryAction = ["FOLLOW_UP","SUMMARY_REMINDER"].includes(job.kind);
     const recurring = job.kind === "SUMMARY_REMINDER" || reviewAction;
@@ -101,7 +121,7 @@ export async function processTrainingEmails(now = new Date(), db = prisma, sendM
       const multiDay = !!session.dateEnd && trainingDayCount(session.dateStart, session.dateEnd) > 1;
       const settings=trainingEmailTemplate(job.kind,await db.trainingEmailTemplate.findUnique({where:{kind:job.kind}}));
       const details={name:job.employee.name||job.employee.employeeId,training:session.course.name,date:multiDay?`${dateFormat.format(session.dateStart)} to ${dateFormat.format(session.dateEnd!)}`:dateFormat.format(session.dateStart),time:`${timeFormat.format(session.dateStart)}${session.dateEnd?`–${timeFormat.format(session.dateEnd)}`:""}${multiDay?" daily":""}, Malaysia time`,venue:session.venue||"Contact HR for the venue",trainer:session.trainerName||"Human Resources"};
-      const actionUrl=job.kind==="INVITATION"||job.kind==="HOD_SUMMARY"?trainingPortalUrl(`/training/details/${session.detailsToken}`):job.kind==="REMINDER"?attendanceUrl(session.attendanceToken||"closed"):reviewAction?trainingPortalUrl(`/training/review/${completion!.reviewToken}`):trainingPortalUrl(`/training/summary/${completion!.summaryToken}`);
+      const actionUrl=job.kind==="INVITATION"||job.kind==="HOD_SUMMARY"||absenceNotice?trainingPortalUrl(`/training/details/${session.detailsToken}`):job.kind==="REMINDER"?attendanceUrl(session.attendanceToken||"closed"):reviewAction?trainingPortalUrl(`/training/review/${completion!.reviewToken}`):trainingPortalUrl(`/training/summary/${completion!.summaryToken}`);
       // Recheck cancellation immediately before handing the message to SMTP.
       if (!(await db.trainingEmailJob.count({ where: { ...owned, session: { archivedAt: null } } }))) continue;
       const recipient = (reviewAction ? reviewerEmail : job.kind === "HOD_SUMMARY" ? hodEmail : job.employee.email!).trim().toLowerCase();
@@ -158,7 +178,7 @@ async function recordTrainingEmailEvent(db: typeof prisma, job: { id: string; se
 export function startTrainingEmailWorker() {
   if (!env.databaseUrl || !trainingEmailEnabled()) return () => {};
   let busy = false;
-  const tick = async () => { if (busy) return; busy = true; try { await ensureEvaluationEmails(); await processTrainingEmails(); } catch { console.error("Training email queue could not be processed. Check database connectivity and schema."); } finally { busy = false; } };
+  const tick = async () => { if (busy) return; busy = true; try { await ensureEvaluationEmails(); await ensureAbsenceNotices(); await processTrainingEmails(); } catch { console.error("Training email queue could not be processed. Check database connectivity and schema."); } finally { busy = false; } };
   const timer = setInterval(() => { void tick(); }, 60000); timer.unref(); void tick();
   return () => clearInterval(timer);
 }

@@ -3,17 +3,17 @@ import { z } from "zod";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma.js";
 import { processTrainingEmails, trainingEmailReady } from "./training-email.js";
-import { reminderProgress } from "./training-email-schedule.js";
+import { attendedTraining, reminderProgress } from "./training-email-schedule.js";
 
 // Emails in the order a participant receives them.
-export const trackerKinds = ["INVITATION", "REMINDER", "FOLLOW_UP", "SUMMARY_REMINDER", "HOD_SUMMARY", "SUPERIOR_REVIEW"] as const;
+export const trackerKinds = ["INVITATION", "REMINDER", "FOLLOW_UP", "SUMMARY_REMINDER", "HOD_SUMMARY", "SUPERIOR_REVIEW", "ABSENCE_NOTICE"] as const;
 export type TrainingPhase = "UPCOMING" | "IN_PROGRESS" | "FOLLOW_UP";
 // What HR needs to know about one email for one participant. A recurring
 // reminder returns to PENDING after each send, so "sent" is derived from sentAt.
 export type EmailState = "SCHEDULED" | "SENDING" | "SENT" | "RECURRING" | "FAILED" | "CANCELLED";
 
 type JobLite = { id: string; employeeId: string; kind: string; status: string; recipient: string; dueAt: Date; sentAt: Date | null; lastError: string | null };
-type CompletionLite = { employeeId: string; status: string; summarySubmittedAt: Date | null; employee: { status: string; email: string | null } };
+type CompletionLite = { employeeId: string; status: string; checkedInAt?: Date | null; summarySubmittedAt: Date | null; employee: { status: string; email: string | null } };
 type SessionLite = { dateStart: Date; dateEnd: Date | null };
 
 const DAY = 86400000;
@@ -32,7 +32,8 @@ export function emailState(job: Pick<JobLite, "status" | "sentAt">): EmailState 
   return job.sentAt ? "SENT" : "CANCELLED";
 }
 
-const evaluationEligible = (record: CompletionLite) => record.employee.status === "ACTIVE" && ["REQUIRED", "COMPLETED"].includes(record.status);
+// Only people who attended are asked to evaluate; before the training ends everyone on the list still might.
+const evaluationEligible = (record: CompletionLite, ended: boolean) => record.employee.status === "ACTIVE" && ["REQUIRED", "COMPLETED"].includes(record.status) && (!ended || attendedTraining({ checkedInAt: record.checkedInAt ?? null, status: record.status }));
 
 export function summarizeTrainingEmails(session: SessionLite & { completions: CompletionLite[]; emailJobs: JobLite[] }, sends: number, now = new Date()) {
   const byKind = Object.fromEntries(trackerKinds.map(kind => [kind, { sent: 0, scheduled: 0, failed: 0, cancelled: 0 }]));
@@ -44,8 +45,8 @@ export function summarizeTrainingEmails(session: SessionLite & { completions: Co
     if (state === "FAILED") counts.failed++;
     if (state === "CANCELLED") counts.cancelled++;
   }
-  const eligible = session.completions.filter(evaluationEligible);
   const ended = (session.dateEnd ?? session.dateStart) < now;
+  const eligible = session.completions.filter(record => evaluationEligible(record, ended));
   const lastSent = Math.max(0, ...session.emailJobs.map(job => job.sentAt?.getTime() ?? 0));
   return {
     phase: trainingPhase(session, now),
@@ -85,7 +86,7 @@ export const REMOVED_BY_HR = "Participant removed from this training by HR.";
 // Evaluation request / reminders are re-created by ensureEvaluationEmails on restore;
 // the rest are only created once, so a restore re-opens them. An invitation whose
 // training has started is cancelled again by the worker (its delivery window has passed).
-export const restorableKinds = ["INVITATION", "REMINDER", "HOD_SUMMARY", "SUPERIOR_REVIEW"];
+export const restorableKinds = ["INVITATION", "REMINDER", "HOD_SUMMARY", "SUPERIOR_REVIEW", "ABSENCE_NOTICE"];
 
 export async function setParticipantRemoved(sessionId: string, employeeId: string, removed: boolean, db = prisma) {
   return db.$transaction(async tx => {
@@ -112,7 +113,7 @@ export function createTrainingEmailTrackerRouter() {
     const now = new Date();
     const sessions = await prisma.trainingSession.findMany({
       where: scope === "current" ? currentTrainingWhere(now) : { archivedAt: null },
-      include: { course: true, completions: { select: { employeeId: true, status: true, summarySubmittedAt: true, employee: { select: { status: true, email: true } } } }, emailJobs: { select: jobSelect } },
+      include: { course: true, completions: { select: { employeeId: true, status: true, checkedInAt: true, summarySubmittedAt: true, employee: { select: { status: true, email: true } } } }, emailJobs: { select: jobSelect } },
       orderBy: { dateStart: "desc" }, take: 200
     });
     const sendCounts = sessions.length ? await prisma.trainingEmailEvent.groupBy({ by: ["sessionId"], where: { sessionId: { in: sessions.map(session => session.id) }, outcome: "SENT" }, _count: true }) : [];

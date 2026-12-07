@@ -6,7 +6,7 @@ import { emailState, REMOVED_BY_HR, setParticipantRemoved, sortTrainings, summar
 
 const now = new Date("2026-11-17T04:00Z");
 const at = (iso: string) => new Date(iso);
-const person = (employeeId: string, extra: Record<string, unknown> = {}) => ({ employeeId, status: "REQUIRED", summarySubmittedAt: null as Date | null, employee: { status: "ACTIVE", email: `${employeeId}@example.test` }, ...extra });
+const person = (employeeId: string, extra: Record<string, unknown> = {}) => ({ employeeId, status: "REQUIRED", checkedInAt: at("2026-11-10T01:00Z") as Date | null, summarySubmittedAt: null as Date | null, employee: { status: "ACTIVE", email: `${employeeId}@example.test` }, ...extra });
 const job = (employeeId: string, kind: string, status: string, sentAt: Date | null = null) => ({ id: `${employeeId}-${kind}`, employeeId, kind, status, recipient: `${employeeId}@example.test`, dueAt: now, sentAt, lastError: null });
 
 test("training phase follows the session dates", () => {
@@ -28,13 +28,14 @@ test("email state treats recurring and stopped reminders by whether they were se
 test("summary counts invitations, evaluations and failures per training", () => {
   const session = {
     dateStart: at("2026-11-10T01:00Z"), dateEnd: at("2026-11-10T09:00Z"),
-    completions: [person("a", { summarySubmittedAt: now }), person("b"), person("c", { status: "ABSENT" }), person("d", { employee: { status: "ACTIVE", email: null } })],
+    completions: [person("a", { summarySubmittedAt: now }), person("b"), person("c", { status: "ABSENT" }), person("d", { employee: { status: "ACTIVE", email: null } }), person("e", { checkedInAt: null }), person("f", { checkedInAt: null, status: "COMPLETED" })],
     emailJobs: [job("a", "INVITATION", "SENT", now), job("b", "INVITATION", "SENT", now), job("b", "SUMMARY_REMINDER", "PENDING", now), job("a", "SUMMARY_REMINDER", "CANCELLED"), job("b", "HOD_SUMMARY", "FAILED")]
   };
   const summary = summarizeTrainingEmails(session, 4, now);
   assert.equal(summary.phase, "FOLLOW_UP");
-  assert.equal(summary.participants, 4); assert.equal(summary.withoutEmail, 1);
-  assert.deepEqual(summary.evaluations, { eligible: 3, submitted: 1, outstanding: 2 });
+  assert.equal(summary.participants, 6); assert.equal(summary.withoutEmail, 1);
+  // "e" never checked in, so no evaluation is expected; "f" was marked attended by HR.
+  assert.deepEqual(summary.evaluations, { eligible: 4, submitted: 1, outstanding: 3 });
   assert.deepEqual(summary.byKind.INVITATION, { sent: 2, scheduled: 0, failed: 0, cancelled: 0 });
   assert.deepEqual(summary.byKind.SUMMARY_REMINDER, { sent: 1, scheduled: 0, failed: 0, cancelled: 1 });
   assert.equal(summary.emails.sent, 3); assert.equal(summary.emails.scheduled, 1); assert.equal(summary.emails.failed, 1); assert.equal(summary.emails.sends, 4);
@@ -115,6 +116,6 @@ test("HR can remove a participant from a training to stop their emails, and rest
   assert.deepEqual(await setParticipantRemoved("s1", "e1", false, db), { removed: false, reopened: 2 });
   assert.equal(record.status, "COMPLETED");
   const reopen = calls.find(call => call[0] === "jobs")[1];
-  assert.equal(reopen.where.lastError, REMOVED_BY_HR); assert.deepEqual(reopen.where.kind, { in: ["INVITATION", "REMINDER", "HOD_SUMMARY", "SUPERIOR_REVIEW"] });
+  assert.equal(reopen.where.lastError, REMOVED_BY_HR); assert.deepEqual(reopen.where.kind, { in: ["INVITATION", "REMINDER", "HOD_SUMMARY", "SUPERIOR_REVIEW", "ABSENCE_NOTICE"] });
 
 });

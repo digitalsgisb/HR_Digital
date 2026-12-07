@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "./prisma.js";
 import { AttendanceError, checkInSchema, matchedParticipant, participantsByIdPrefix } from "./attendance.js";
 import { evaluationOpensAt } from "./training-evaluation.js";
+import { attendedTraining } from "./training-email-schedule.js";
 import { idLookupClient, idLookupField } from "./id-lookup.js";
 import { publicTrainingPage, portalFacts, portalHead } from "./public-training-ui.js";
 import { trainingTimeRange } from "./training-details-view.js";
@@ -33,6 +34,8 @@ async function openSession(token: string, now = new Date()) {
 export async function startEvaluation(token: string, input: z.infer<typeof startSchema>, now = new Date()) {
   const { session } = await openSession(token, now);
   const record = await matchedParticipant(session.id, input.employeeId, input.name);
+  // No attendance, no evaluation. Someone already submitted can still view their answers.
+  if (!record.summarySubmittedAt && !attendedTraining(record)) throw new AttendanceError(409, "We have no check-in for you at this training, so there is no evaluation to fill in. Check in with the attendance QR code first, or contact HR if you attended.");
   return { url: `/training/summary/${record.summaryToken}`, submitted: !!record.summarySubmittedAt, name: record.employee.name };
 }
 
@@ -68,7 +71,7 @@ export function createEvaluationEntryRouter() {
       const early = new Date() < opensAt;
       const when = new Intl.DateTimeFormat("en-MY", { timeZone:"Asia/Kuala_Lumpur", dateStyle:"long" }).format(session.dateStart);
       const heading = portalHead({ ref:"Training evaluation · Form FR-HR-002", title:session.course.name, when, status: early ? ["waiting", "Evaluation opens soon"] : ["open", "Evaluation is open"] });
-      const aside = `<aside class="attendance-session">${portalFacts([["Time", trainingTimeRange(session)], ["Venue", session.venue || "Ask HR"], ["Evaluation opens", format(opensAt)], ["Please submit by", format(dueAt)]], "portal-facts-stack")}<p class="portal-aside-note">Only people on this training's list can open its evaluation. If you have a work email, the same form is in your inbox. All times are Malaysia time.</p></aside>`;
+      const aside = `<aside class="attendance-session">${portalFacts([["Time", trainingTimeRange(session)], ["Venue", session.venue || "Ask HR"], ["Evaluation opens", format(opensAt)], ["Please submit by", format(dueAt)]], "portal-facts-stack")}<p class="portal-aside-note">Only people who checked in to this training can open its evaluation. If you have a work email, the same form is in your inbox. All times are Malaysia time.</p></aside>`;
       const body = early
         ? `<section class="portal-card portal-card-wait attendance-form-card"><h2>The evaluation opens ${escape(format(opensAt))}</h2><p>That's 30 minutes before the training ends. Scan this QR code again then.</p></section>`
         : `<section class="portal-card attendance-form-card"><h2>Fill in your evaluation for this training</h2><p>This opens your evaluation for <strong>${escape(session.course.name)}</strong> only. Type your employee ID and pick your name. You don't need an email address.</p><form action="/training/evaluate/${escape(token)}/start" method="post">${idLookupField({ lookup:`/training/evaluate/${escape(token)}/lookup`, doneKey:"submitted", doneLabel:"Submitted", doneText:"You've already submitted it. You can still view your answers." })}<label>Full name<input name="name" type="text" required minlength="2" maxlength="200" autocomplete="name" placeholder="As HR has it"></label><label class="consent"><input type="checkbox" name="confirmed" required><span>I am filling in my own evaluation for this training.</span></label><button type="submit" class="attendance-submit">Open my evaluation</button></form><div id="message" role="status" tabindex="-1" aria-live="polite"></div><noscript>Turn on JavaScript to open your evaluation.</noscript></section>`;
