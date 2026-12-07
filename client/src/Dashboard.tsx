@@ -110,7 +110,7 @@ export function Dashboard({ dashboard, sessions, onNavigate, onOpenTraining }: P
     <section className="ov-next dash-today" aria-labelledby="dash-today-title">
       <div className="dash-today-head">
         <div><p className="ov-when">{dayLabel(today, { weekday: "long" })}</p><h2 id="dash-today-title">{dayLabel(today, { day: "numeric", month: "long", year: "numeric" })}</h2>
-          <p className="ov-next-lead">{agenda.length ? `Today: ${summary.join(", ") || plural(agenda.length, "item")}.` : "Nothing scheduled today. Plan a training or check the cars below."}</p></div>
+          <p className="ov-next-lead">{agenda.length ? `Today: ${summary.join(", ") || plural(agenda.length, "item")}.` : "Nothing scheduled today. Plan a training or check the cars on the right."}</p></div>
         <div className="ov-next-actions"><button className="button button-light" onClick={() => onNavigate("training-planner")}><Plus size={17} />Plan training</button><button className="button ov-ghost" onClick={() => onNavigate("fleet")}><CarFront size={16} />Book a car</button></div>
       </div>
       {agenda.length > 0 && <ol className="dash-agenda">{agenda.map(item => <li key={item.id} className={item.late ? "is-late" : undefined}><button type="button" onClick={item.open}>
@@ -120,19 +120,8 @@ export function Dashboard({ dashboard, sessions, onNavigate, onOpenTraining }: P
       </button></li>)}</ol>}
     </section>
 
-    <section className="card dash-cars" aria-labelledby="dash-cars-title">
-      <header><h2 id="dash-cars-title">Cars right now</h2>
-        {board && <p className="dash-car-counts">{([["available", "available"], ["in-use", "in use"], ["overdue", "overdue"], ["booked", "booked today"], ["service", "in service"]] as const).filter(([state]) => count(state) || state === "available").map(([state, label]) => <span key={state} className={`car-${state}`}><i />{count(state)} {label}</span>)}</p>}
-        <button type="button" className="ov-link" onClick={() => onNavigate("fleet-board")}>Open live board</button></header>
-      {failed && !board ? <p className="ov-clear">Car information could not be loaded. Open the live board to try again.</p> : !board ? <p className="ov-clear">Loading cars…</p> : !cars.length ? <p className="ov-clear">No cars yet. Add them in Manage cars.</p> :
-        <div className="dash-car-grid">{states.map(({ car, state }) => <button type="button" key={car.id} className={`dash-car car-${state}`} onClick={() => onNavigate("fleet-board")}>
-          <span className="dash-car-photo">{car.photo ? <img src={car.photo} alt="" loading="lazy" /> : <CarFront size={30} aria-hidden="true" />}</span>
-          <span className="dash-car-top"><strong>{car.plate}</strong><em>{stateLabel[state]}</em></span>
-          <small>{car.model}</small>
-          <span className="dash-car-line">{carLine(car, state, now)}</span>
-        </button>)}</div>}
-    </section>
-
+    <div className="dash-body">
+    <div className="dash-main">
     <div className="ov-columns">
       <section className="card ov-attention" aria-labelledby="dash-attention-title">
         <header><h2 id="dash-attention-title">Needs your attention</h2>{attention.length > 0 && <span className="ov-count">{attention.length}</span>}</header>
@@ -164,6 +153,19 @@ export function Dashboard({ dashboard, sessions, onNavigate, onOpenTraining }: P
       <header><h2 id="dash-hours-title">Training hours by department</h2><button type="button" className="ov-link" onClick={() => onNavigate("training-records")}>Manage training</button></header>
       {dashboard?.departmentHours.length ? <div className="chart-wrap"><ResponsiveContainer width="100%" height="100%"><BarChart data={dashboard.departmentHours} layout="vertical" margin={{ right: 22, left: 12 }}><CartesianGrid horizontal={false} stroke="#ece8e6" /><XAxis type="number" /><YAxis type="category" dataKey="department" width={150} tick={{ fontSize: 12 }} /><Tooltip /><Bar dataKey="hours" fill="#17181a" radius={[0, 6, 6, 0]} barSize={16} /></BarChart></ResponsiveContainer></div> : <p className="ov-clear"><GraduationCap size={18} />Hours appear here once training records are completed.</p>}
     </section>
+    </div>
+      <aside className="card dash-cars" aria-labelledby="dash-cars-title">
+        <header><h2 id="dash-cars-title">Cars right now</h2><button type="button" className="ov-link" onClick={() => onNavigate("fleet-board")}>Live board</button>
+          {board && <p className="dash-car-counts">{([["available", "available"], ["in-use", "in use"], ["overdue", "overdue"], ["booked", "booked today"], ["service", "in service"]] as const).filter(([state]) => count(state) || state === "available").map(([state, label]) => <span key={state} className={`car-${state}`}><i />{count(state)} {label}</span>)}</p>}</header>
+        {failed && !board ? <p className="ov-clear">Car information could not be loaded. Open the live board to try again.</p> : !board ? <p className="ov-clear">Loading cars…</p> : !cars.length ? <p className="ov-clear">No cars yet. Add them in Manage cars.</p> :
+          <ul className="dash-car-list">{states.map(({ car, state }) => <li key={car.id}><button type="button" className={`dash-car car-${state}`} onClick={() => onNavigate("fleet-board")}>
+            <span className="dash-car-photo">{car.photo ? <img src={car.photo} alt="" loading="lazy" /> : <CarFront size={20} aria-hidden="true" />}</span>
+            <span className="dash-car-text"><span className="dash-car-top"><strong>{car.plate}</strong><em>{stateLabel[state]}</em></span>
+            <small>{car.model}</small>
+            <span className="dash-car-line">{carLine(car, state, now)}</span></span>
+          </button></li>)}</ul>}
+      </aside>
+    </div>
   </section>;
 }
 
