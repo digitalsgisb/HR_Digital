@@ -134,3 +134,31 @@ export async function matchedParticipant(sessionId: string, employeeId: string, 
   if (!["REQUIRED", "COMPLETED"].includes(record.status)) throw new AttendanceError(409, "Please ask HR to review your status for this training.");
   return record;
 }
+
+/**
+ * HR records someone as attended, for training that has started, including training
+ * that ended long ago (people who forgot to scan, or paper sign-in sheets). A finished
+ * training also gets its hours, as a QR check-in would. Their evaluation email follows
+ * on the next sweep, and a pending absence notice is cancelled.
+ */
+export async function hrCheckIn(sessionId: string, completionId: string, now = new Date(), db = prisma) {
+  const record = await db.trainingCompletion.findFirst({ where: { id: completionId, sessionId, session: { archivedAt: null } }, include: { session: true, employee: true } });
+  if (!record) throw new AttendanceError(404, "This participant is not on this training.");
+  if (!["REQUIRED", "COMPLETED"].includes(record.status)) throw new AttendanceError(409, "This participant is excluded from this training. Restore them before checking them in.");
+  const { dateStart, dateEnd } = record.session;
+  if (now < new Date(dateStart.getTime() - 30 * 60000)) throw new AttendanceError(409, "Check-in opens 30 minutes before the training starts.");
+  if (record.checkedInAt) return { checkedInAt: record.checkedInAt, source: record.attendanceSource };
+  const ended = !!dateEnd && dateEnd > dateStart && dateEnd <= now;
+  await db.trainingCompletion.updateMany({ where: { id: record.id, checkedInAt: null }, data: { checkedInAt: now, attendanceSource: "HR", ...(ended && record.status === "REQUIRED" ? { status: "COMPLETED", hours: sessionHours(dateStart, dateEnd!), completedAt: dateEnd } : {}) } });
+  return { checkedInAt: now, source: "HR" };
+}
+
+/** Undoes a check-in HR recorded by mistake. QR check-ins are the participant's own and stay. */
+export async function undoHrCheckIn(sessionId: string, completionId: string, db = prisma) {
+  const record = await db.trainingCompletion.findFirst({ where: { id: completionId, sessionId, session: { archivedAt: null } } });
+  if (!record) throw new AttendanceError(404, "This participant is not on this training.");
+  if (!record.checkedInAt) return { checkedInAt: null };
+  if (record.attendanceSource !== "HR") throw new AttendanceError(409, "Only check-ins recorded by HR can be undone. This person checked in with the QR code.");
+  await db.trainingCompletion.updateMany({ where: { id: record.id, attendanceSource: "HR" }, data: { checkedInAt: null, attendanceSource: null, ...(record.status === "COMPLETED" ? { status: "REQUIRED", hours: 0, completedAt: null } : {}) } });
+  return { checkedInAt: null };
+}

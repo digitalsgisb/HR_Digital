@@ -63,6 +63,12 @@ export function useTrainingAttendance({ sessionId, active, preview, onRefresh }:
     catch(cause) { setData(before); setError(cause instanceof Error ? cause.message : "Attendance settings could not be saved."); }
     finally {setBusy(false);}
   };
+  // HR checks someone in by hand (missed scan, paper sheet), however long ago the training ended.
+  // The row turns green at once and goes back if the server refuses.
+  const setCheckIn = (person: TrainingAttendanceData["participants"][number], checkIn: boolean) => { const before=data; setError(""); requestVersion.current++;
+    void optimistic(()=>{ setData(current=>current&&{...current,participants:current.participants.map(row=>row.id===person.id?{...row,checkedInAt:checkIn?new Date().toISOString():null,source:checkIn?"HR":null}:row)}); return ()=>setData(before); },
+      ()=>checkIn?api.checkInTrainingParticipant(sessionId,person.id):api.undoTrainingCheckIn(sessionId,person.id)).then(result=>{ if(result.ok){ setData(result.value); onRefresh(); } else setError(`${person.name} was not ${checkIn?"checked in":"changed"}. ${errorText(result.error,"Please try again.")}`); });
+  };
   const exportAttendance = () => {
     if(!data)return;
     const cell=(value:string|number)=>`"${String(value).replaceAll('"','""')}"`;
@@ -70,7 +76,7 @@ export function useTrainingAttendance({ sessionId, active, preview, onRefresh }:
     const url=URL.createObjectURL(new Blob(["\ufeff"+rows.map(row=>row.map(cell).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"}));
     const link=document.createElement("a"); link.href=url;link.download=`attendance-${sessionId}.csv`;link.click();window.setTimeout(()=>URL.revokeObjectURL(url),1000);
   };
-  return { data, shown, syncing, image, error, setError, busy, refreshing, load, update, openEvaluation, exportAttendance };
+  return { data, shown, syncing, image, error, setError, busy, refreshing, load, update, openEvaluation, exportAttendance, setCheckIn };
 }
 export type TrainingAttendanceState = ReturnType<typeof useTrainingAttendance>;
 
@@ -102,7 +108,7 @@ export function TrainingAttendance({ sessionId, onRefresh, open: openProp, onOpe
   const open = openProp ?? ownOpen;
   const setOpen = (value: boolean) => { if (onOpenChange) onOpenChange(value); else setOwnOpen(value); };
   const state = useTrainingAttendance({ sessionId, active: open, preview, onRefresh });
-  const { data, shown, syncing, error, busy, refreshing, load, openEvaluation, exportAttendance } = state;
+  const { data, shown, syncing, error, busy, refreshing, load, openEvaluation, exportAttendance, setCheckIn } = state;
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => { if (open) dialog.current?.showModal(); }, [open]);
 
@@ -128,7 +134,7 @@ export function TrainingAttendance({ sessionId, onRefresh, open: openProp, onOpe
         <div className="attendee-heading"><strong>{shown.participants.filter(person=>person.checkedInAt).length} / {shown.participants.length} checked in</strong><button className={`button button-secondary attendance-refresh${refreshing ? " is-refreshing" : ""}`} onClick={()=>void load()}><RefreshCw size={15} aria-hidden="true"/>Refresh attendance</button></div>
         <p>The latest check-in is at the top. This list updates every 10 seconds, and training hours are recorded after the session ends.</p>
         <button className="button button-secondary" disabled={!data} onClick={exportAttendance}>Export attendance</button>
-        <AttendanceRoster participants={shown.participants}/>
+        <AttendanceRoster participants={shown.participants} opensAt={shown.dateStart} onCheckIn={data ? setCheckIn : undefined}/>
       </section>
     </div></>}
   </dialog>}</>;

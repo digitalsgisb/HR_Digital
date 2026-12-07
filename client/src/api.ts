@@ -70,6 +70,8 @@ export const api = {
   getTrainingAttendance: (id:string) => request<TrainingAttendanceData>(`/api/training-sessions/${encodeURIComponent(id)}/attendance`),
   enableTrainingAttendance: (id:string,rotate=false) => request<TrainingAttendanceData>(`/api/training-sessions/${encodeURIComponent(id)}/attendance/qr`,{method:"POST",body:JSON.stringify({rotate})}),
   openTrainingEvaluation: (id:string) => request<TrainingAttendanceData>(`/api/training-sessions/${encodeURIComponent(id)}/evaluation/open`,{method:"POST"}),
+  checkInTrainingParticipant: (id:string,participantId:string) => request<TrainingAttendanceData>(`/api/training-sessions/${encodeURIComponent(id)}/attendance/participants/${encodeURIComponent(participantId)}/check-in`,{method:"POST"}),
+  undoTrainingCheckIn: (id:string,participantId:string) => request<TrainingAttendanceData>(`/api/training-sessions/${encodeURIComponent(id)}/attendance/participants/${encodeURIComponent(participantId)}/check-in`,{method:"DELETE"}),
   closeTrainingAttendance: (id:string) => request<{closed:boolean}>(`/api/training-sessions/${encodeURIComponent(id)}/attendance/qr`,{method:"DELETE"}),
   trainingEmailStatus: () => request<{ enabled: boolean; ready: boolean; counts: Record<string, number>; failures: Array<{id: string; recipient: string; lastError: string | null; session: {course: {name: string}}}> }>("/api/training-email/status"),
   retryTrainingEmails: () => request<{queued: number}>("/api/training-email/retry", {method: "POST"}),

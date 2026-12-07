@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createApp } from "./app.js";
 import { env } from "./env.js";
-import { attendanceWindow, finalizeTrainingAttendance, normalizeAttendanceName, publicAttendanceSession, sessionHours, trainingDayCount } from "./attendance.js";
+import { attendanceWindow, finalizeTrainingAttendance, hrCheckIn, normalizeAttendanceName, undoHrCheckIn, publicAttendanceSession, sessionHours, trainingDayCount } from "./attendance.js";
 import { installTrainingFixture } from "./training-fixture.js";
 
 test("attendance timing and name comparison use stable employee details", () => {
@@ -138,4 +138,25 @@ test("HR can open the evaluation early; the form, QR and email sweep follow it",
     const again=await (await fetch(origin+`/api/training-sessions/${session.id}/evaluation/open`,{method:"POST"})).json() as any;
     assert.equal(again.evaluationOpensAt,after.evaluationOpensAt,"opening twice keeps the first time");
   } finally {await new Promise<void>(resolve=>server.close(()=>resolve()));fixture.restore();}
+});
+
+test("HR can check someone in after the training ended long ago, with hours, and undo only its own check-in", async () => {
+  const session = { archivedAt: null, dateStart: new Date("2026-01-05T01:00Z"), dateEnd: new Date("2026-01-05T09:00Z") };
+  const row: any = { id: "c1", sessionId: "s1", status: "REQUIRED", checkedInAt: null, attendanceSource: null, hours: 0, completedAt: null, session, employee: {} };
+  const db: any = { trainingCompletion: {
+    findFirst: async ({ where }: any) => where.id === row.id && where.sessionId === row.sessionId ? { ...row } : null,
+    updateMany: async ({ where, data }: any) => { if (where.checkedInAt === null && row.checkedInAt) return { count: 0 }; if (where.attendanceSource && row.attendanceSource !== where.attendanceSource) return { count: 0 }; Object.assign(row, data); return { count: 1 }; },
+  } };
+  const now = new Date("2026-12-07T02:00Z");
+  assert.deepEqual(await hrCheckIn("s1", "c1", now, db), { checkedInAt: now, source: "HR" });
+  assert.equal(row.status, "COMPLETED"); assert.equal(row.hours, 8); assert.equal(row.completedAt, session.dateEnd); assert.equal(row.attendanceSource, "HR");
+  await undoHrCheckIn("s1", "c1", db);
+  assert.equal(row.checkedInAt, null); assert.equal(row.status, "REQUIRED"); assert.equal(row.hours, 0);
+  Object.assign(row, { checkedInAt: now, attendanceSource: "QR" });
+  await assert.rejects(undoHrCheckIn("s1", "c1", db), /QR code/);
+  Object.assign(row, { checkedInAt: null, attendanceSource: null, status: "NOT_REQUIRED" });
+  await assert.rejects(hrCheckIn("s1", "c1", now, db), /Restore them/);
+  Object.assign(row, { status: "REQUIRED", session: { ...session, dateStart: new Date("2027-01-01T01:00Z"), dateEnd: new Date("2027-01-01T09:00Z") } });
+  await assert.rejects(hrCheckIn("s1", "c1", now, db), /30 minutes before/);
+  await assert.rejects(hrCheckIn("s1", "other", now, db), /not on this training/);
 });

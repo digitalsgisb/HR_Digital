@@ -164,7 +164,7 @@ function TrainingPage({ session, phase, initialTab, setSessions, showNotice, onR
         <section className="attendance-qr"><h3>Trainee check-in</h3><CheckInQr state={state} sessionId={session.id} /></section>
         <section className="training-page-list">
           <div className="attendee-heading"><div><h2>Who's here</h2><p>The latest check-in is at the top. Updates every 10 seconds; training hours are recorded after the session ends.</p></div><div className="toolbar-actions">{refresh}<button type="button" className="button button-secondary" disabled={!data} onClick={exportAttendance}>Export</button></div></div>
-          <AttendanceRoster participants={shown.participants} />
+          <AttendanceRoster participants={shown.participants} opensAt={shown.dateStart} onCheckIn={data ? state.setCheckIn : undefined} />
         </section>
       </div>}
       {tab === "evaluation" && shown && <div className="training-page-split">

@@ -755,6 +755,14 @@ dialog.training-attendance-dialog[data-closing]::backdrop { animation: attendanc
 .roster-when { text-align: right; white-space: nowrap; }
 .roster-when time { display: block; color: var(--ink); font-weight: 800; font-variant-numeric: tabular-nums; }
 .roster-row.in .roster-when small { color: var(--green); font-weight: 700; }
+/* HR's own check-in: an outlined pill that fills with the check-in green on hover, so the action previews its result. */
+.roster-check-in { display: inline-flex; align-items: center; gap: 5px; min-height: 30px; padding: 4px 11px; border: 1.5px solid var(--green); border-radius: var(--r-pill); background: white; color: var(--green); font: inherit; font-size: var(--fs-xs); font-weight: 800; cursor: pointer; transition: background .15s, color .15s; }
+.roster-check-in:hover { background: var(--green); color: white; }
+.roster-check-in:focus-visible, .roster-undo:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.roster-undo { margin-top: 2px; padding: 2px 0; border: 0; background: none; color: var(--subtle); font: inherit; font-size: var(--fs-xs); font-weight: 700; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.roster-undo:hover { color: var(--ink); }
+.roster-when .roster-check-in + small { display: none; }
+@media (prefers-reduced-motion: reduce) { .roster-check-in { transition: none; } }
 .roster-mark { display: grid; place-items: center; width: 26px; height: 26px; flex: none; border: 1.5px dashed #cfc8c4; border-radius: 50%; color: white; transition: background-color .3s, border-color .3s; }
 .roster-mark.in { border: 0; background: var(--green); }
 .roster-row.fresh { animation: rosterFresh 6s cubic-bezier(.2,.8,.2,1) both; }
