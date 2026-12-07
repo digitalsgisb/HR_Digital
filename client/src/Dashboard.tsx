@@ -126,6 +126,7 @@ export function Dashboard({ dashboard, sessions, onNavigate, onOpenTraining }: P
         <button type="button" className="ov-link" onClick={() => onNavigate("fleet-board")}>Open live board</button></header>
       {failed && !board ? <p className="ov-clear">Car information could not be loaded. Open the live board to try again.</p> : !board ? <p className="ov-clear">Loading cars…</p> : !cars.length ? <p className="ov-clear">No cars yet. Add them in Manage cars.</p> :
         <div className="dash-car-grid">{states.map(({ car, state }) => <button type="button" key={car.id} className={`dash-car car-${state}`} onClick={() => onNavigate("fleet-board")}>
+          <span className="dash-car-photo">{car.photo ? <img src={car.photo} alt="" loading="lazy" /> : <CarFront size={30} aria-hidden="true" />}</span>
           <span className="dash-car-top"><strong>{car.plate}</strong><em>{stateLabel[state]}</em></span>
           <small>{car.model}</small>
           <span className="dash-car-line">{carLine(car, state, now)}</span>
