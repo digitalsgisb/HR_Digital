@@ -36,6 +36,7 @@ import { EmployeeEmailImport } from "./EmployeeEmailImport";
 import { TrainingAttendance } from "./TrainingAttendance";
 import { TrainingDeleteButton } from "./TrainingDeleteButton";
 import { TrainingCalendar } from "./TrainingCalendar";
+import { TrainingOverview } from "./TrainingOverview";
 import { EmailAutomation, EmailConnectionSettings } from "./EmailAutomation";
 import { TrainingPlanner } from "./TrainingPlanner";
 import { malaysiaDate } from "./calendar-utils";
@@ -297,7 +298,7 @@ function AdminApp() {
           {activeView.startsWith("training") && (trainingLoading ? <p className="training-empty" role="status">Loading training…</p> : trainingError ? <div className="form-error" role="alert">{trainingError}<button type="button" onClick={() => { void loadTraining(); }}>Retry</button></div> : null)}
           {activeView === "overview" && <Overview dashboard={dashboard} sessions={calendarSessions} navigate={navigate} />}
           {activeView === "employees" && <EmployeesDatabase showNotice={setNotice} onAssignmentsChanged={() => { void loadTraining(); }} />}
-          {activeView === "training-overview" && <TrainingOverview dashboard={dashboard} sessions={calendarSessions} navigate={navigate} />}
+          {activeView === "training-overview" && <TrainingOverview dashboard={dashboard} sessions={calendarSessions} tools={trainingNav.slice(1).map(item => ({ ...item, description: featureDescription[item.id] }))} onNavigate={view => navigate(view as View)} onOpenTraining={openTrainingPage} onOpenDate={date => { setSelectedDate(date); navigate("training-calendar"); }} />}
           {activeView === "training-calendar" && <TrainingCalendar onTrack={openTracker} onOpenTraining={openTrainingPage} sessions={calendarSessions} selectedDate={selectedDate} setSelectedDate={setSelectedDate} navigate={navigate} onDelete={deleteTraining} onRefresh={() => { void loadTraining(true); api.getDashboard().then(setDashboard).catch(() => {}); }} />}
           {activeView === "training-planner" && <TrainingPlanner initialDate={selectedDate}
             onCreate={(draft) => { setCalendarSessions((current) => [...current, draft]); setSelectedDate(draft.date); setTrainingError(""); navigate("training-calendar"); }}
@@ -559,12 +560,6 @@ const featureDescription: Partial<Record<View, string>> = {
   "notes-library": "Read submitted evaluations and download them as PDF."
 };
 
-function TrainingOverview({ dashboard, sessions, navigate }: { dashboard: DashboardSummary | null; sessions: CalendarSession[]; navigate: (view: View) => void }) {
-  const today = malaysiaDate();
-  const upcoming = sessions.filter((session) => session.date >= today && session.status !== "Completed").length;
-  const completed = sessions.filter((session) => session.status === "Completed").length;
-  return <section className="page-stack"><div className="module-intro training-intro"><div><h2>Manage employee training</h2><p>Plan sessions and keep employee training records.</p></div><button className="button button-light" onClick={() => navigate("training-planner")}><Plus size={17} />Plan training</button></div><div className="metric-grid"><MetricCard icon={CalendarDays} label="Saved sessions" value={sessions.length} detail="All dates" tone="blue" onClick={() => navigate("training-calendar")} /><MetricCard icon={CalendarCheck2} label="Upcoming sessions" value={upcoming} detail="Today onwards" tone="green" onClick={() => navigate("training-calendar")} /><MetricCard icon={Clock3} label="Training hours" value={dashboard?.stats.totalTrainingHours ?? "—"} detail="Completed records" tone="violet" /><MetricCard icon={CheckCircle2} label="Completed sessions" value={completed} detail="All participants completed" tone="burgundy" /></div><section className="card feature-hub"><SectionHeader title="Training tools" /><div className="feature-grid">{trainingNav.slice(1).map((item) => <button key={item.id} onClick={() => navigate(item.id)}><span><item.icon size={21} /></span><div><strong>{item.label}</strong><p>{featureDescription[item.id]}</p></div><ArrowRight size={17} /></button>)}</div></section>{!sessions.length && <section className="card training-empty"><CalendarDays size={28} /><h3>No training scheduled yet</h3><p>Create your first training plan to get started.</p></section>}</section>;
-}
 
 const employeeStatusLabel = (status: Employee["status"]) => status.toLowerCase().replaceAll("_", " ").replace(/^./, (value) => value.toUpperCase());
 
