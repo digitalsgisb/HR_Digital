@@ -10,6 +10,7 @@ npx prisma db execute --schema server/prisma/schema.prisma --file server/prisma/
 npx prisma db execute --schema server/prisma/schema.prisma --file server/prisma/workflow-upgrade.sql
 npx prisma db execute --schema server/prisma/schema.prisma --file server/prisma/vehicle-trip-token.sql
 npx prisma db execute --schema server/prisma/schema.prisma --file server/prisma/user-accounts.sql
+npx prisma db execute --schema server/prisma/schema.prisma --file server/prisma/org-chart-people.sql
 npx prisma db push --schema server/prisma/schema.prisma
 npx prisma db execute --schema server/prisma/schema.prisma --file server/prisma/evaluation-review-jobs.sql
 exec npm --workspace server run start
