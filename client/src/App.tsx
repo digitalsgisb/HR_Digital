@@ -22,7 +22,6 @@ import {
 } from "lucide-react";
 import QRCode from "qrcode";
 import { createPortal } from "react-dom";
-import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type {
   DashboardSummary, EmployeeImportPreview, Vehicle, VehicleCondition, VehicleTrip
 } from "@hr-training/shared";
@@ -37,6 +36,7 @@ import { TrainingAttendance } from "./TrainingAttendance";
 import { TrainingDeleteButton } from "./TrainingDeleteButton";
 import { TrainingCalendar } from "./TrainingCalendar";
 import { TrainingOverview } from "./TrainingOverview";
+import { Dashboard } from "./Dashboard";
 import { EmailAutomation, EmailConnectionSettings } from "./EmailAutomation";
 import { TrainingPlanner } from "./TrainingPlanner";
 import { malaysiaDate } from "./calendar-utils";
@@ -296,7 +296,7 @@ function AdminApp() {
           onSettings={() => navigate("administration")} showNotice={setNotice} />
         <div className="page-stage" key={activeView}>
           {activeView.startsWith("training") && (trainingLoading ? <p className="training-empty" role="status">Loading training…</p> : trainingError ? <div className="form-error" role="alert">{trainingError}<button type="button" onClick={() => { void loadTraining(); }}>Retry</button></div> : null)}
-          {activeView === "overview" && <Overview dashboard={dashboard} sessions={calendarSessions} navigate={navigate} />}
+          {activeView === "overview" && <Dashboard dashboard={dashboard} sessions={calendarSessions} onNavigate={view => navigate(view as View)} onOpenTraining={openTrainingPage} />}
           {activeView === "employees" && <EmployeesDatabase showNotice={setNotice} onAssignmentsChanged={() => { void loadTraining(); }} />}
           {activeView === "training-overview" && <TrainingOverview dashboard={dashboard} sessions={calendarSessions} tools={trainingNav.slice(1).map(item => ({ ...item, description: featureDescription[item.id] }))} onNavigate={view => navigate(view as View)} onOpenTraining={openTrainingPage} onOpenDate={date => { setSelectedDate(date); navigate("training-calendar"); }} />}
           {activeView === "training-calendar" && <TrainingCalendar onTrack={openTracker} onOpenTraining={openTrainingPage} sessions={calendarSessions} selectedDate={selectedDate} setSelectedDate={setSelectedDate} navigate={navigate} onDelete={deleteTraining} onRefresh={() => { void loadTraining(true); api.getDashboard().then(setDashboard).catch(() => {}); }} />}
@@ -492,15 +492,6 @@ function SettingToggle({ icon: Icon, title, detail, checked, onChange }: { icon:
   return <label className="setting-toggle"><span><Icon size={18} /></span><div><strong>{title}</strong><small>{detail}</small></div><input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} /><i aria-hidden="true" /></label>;
 }
 
-function Overview({ dashboard, sessions, navigate }: { dashboard: DashboardSummary | null; sessions: CalendarSession[]; navigate: (view: View) => void }) {
-  const stats = dashboard?.stats;
-  const today = malaysiaDate();
-  const upcoming = sessions.filter((session) => session.date >= today).sort((a,b) => a.date.localeCompare(b.date)).slice(0, 4);
-  return <section className="page-stack"><article className="hero-card"><div className="hero-glow" /><div className="hero-copy"><h2>Good day, HR team.</h2><p>Manage employees, training and company cars.</p><div className="hero-actions"><button className="button button-light" onClick={() => navigate("training-planner")}><Plus size={17} />Plan training</button><button className="button button-ghost" onClick={() => navigate("training-calendar")}><CalendarDays size={17} />Open calendar</button></div></div></article>
-    <div className="metric-grid"><MetricCard icon={UsersRound} label="Active employees" value={stats?.activeEmployees ?? "—"} detail={stats ? stats.departments + " departments" : "Waiting for server"} tone="burgundy" onClick={() => navigate("employees")} /><MetricCard icon={GraduationCap} label="Training hours" value={stats?.totalTrainingHours ?? "—"} detail="Completed training records" tone="blue" /><MetricCard icon={CalendarCheck2} label="Saved sessions" value={stats?.sessions ?? "—"} detail="Training calendar" tone="violet" onClick={() => navigate("training-calendar")} /><MetricCard icon={ClipboardCheck} label="Completed records" value={stats?.completedRecords ?? "—"} detail="Saved attendance records" tone="green" onClick={() => navigate("training-records")} /></div>
-    <div className="content-grid overview-grid"><section className="card"><SectionHeader title="Training hours by department" action="View records" onAction={() => navigate("training-records")} />{dashboard?.departmentHours.length ? <div className="chart-wrap"><ResponsiveContainer width="100%" height="100%"><BarChart data={dashboard.departmentHours} layout="vertical" margin={{right:22,left:12}}><CartesianGrid horizontal={false} stroke="#ece8e6" /><XAxis type="number" /><YAxis type="category" dataKey="department" width={100} /><Tooltip /><Bar dataKey="hours" fill="#17181a" radius={[0,6,6,0]} barSize={16} /></BarChart></ResponsiveContainer></div> : <p className="training-empty">No completed training records to display.</p>}</section><section className="card"><SectionHeader title="Upcoming training" action="Full calendar" onAction={() => navigate("training-calendar")} /><div className="timeline-list">{upcoming.length ? upcoming.map((session) => <SessionTimeline key={session.id} session={session} />) : <p className="training-empty">No upcoming training scheduled.</p>}</div></section></div>
-  </section>;
-}
 
 function MetricCard({ icon: Icon, label, value, detail, tone, onClick, selected }: { icon: LucideIcon; label: string; value: string | number; detail: string; tone: string; onClick?: () => void; selected?: boolean }) {
   const content = <><span className={`metric-icon ${tone}`}><Icon size={20} /></span><div><p>{label}</p><strong>{value}</strong><small>{detail}</small></div>{onClick && <ChevronRight size={17} />}</>;
@@ -546,9 +537,6 @@ function SyncIndicator() {
     {state === "saved" && <><Check size={14} />Saved</>}
     {state === "failed" && <><CircleAlert size={14} />Not saved</>}
   </span>;
-}
-function SessionTimeline({ session }: { session: CalendarSession }) {
-  return <article className="timeline-item"><div className="date-tile"><strong>{new Date(`${session.date}T08:00:00`).getDate()}</strong><span>{new Intl.DateTimeFormat("en", { month: "short" }).format(new Date(session.date + "T08:00:00"))}</span></div><div className="timeline-copy"><strong>{session.title}</strong><span>{session.time}–{session.endTime} · {session.venue}</span><div><i className={`category-dot ${session.category.toLowerCase()}`} />{session.attendees.length} participants</div></div><span className={`status-badge ${session.status.toLowerCase().replace(" ", "-")}`}>{session.status}</span></article>;
 }
 function ActionRow({ icon: Icon, tone, title, copy, button, onClick }: { icon: LucideIcon; tone: string; title: string; copy: string; button: string; onClick: () => void }) {
   return <article className="action-row"><span className={`action-icon ${tone}`}><Icon size={19} /></span><div><strong>{title}</strong><p>{copy}</p></div><button onClick={onClick}>{button}<ChevronRight size={15} /></button></article>;

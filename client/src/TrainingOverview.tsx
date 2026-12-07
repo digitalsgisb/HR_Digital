@@ -16,16 +16,16 @@ type Props = {
 };
 
 const DAY = 86400000;
-const booked = (person: TrainingAttendee) => ["Required", "Completed"].includes(person.status);
-const lastDay = (s: CalendarSession) => s.endDate || s.date;
-const isDraft = (s: CalendarSession) => s.id.startsWith("pending:");
-const startOf = (s: CalendarSession) => new Date(s.startsAt ?? `${s.date}T${s.time || "00:00"}:00+08:00`);
-const addDays = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY).toISOString().slice(0, 10);
-const dayLabel = (date: string, options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-MY", { timeZone: "UTC", ...options }).format(new Date(`${date}T00:00:00Z`));
-const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+export const booked = (person: TrainingAttendee) => ["Required", "Completed"].includes(person.status);
+export const lastDay = (s: CalendarSession) => s.endDate || s.date;
+export const isDraft = (s: CalendarSession) => s.id.startsWith("pending:");
+export const startOf = (s: CalendarSession) => new Date(s.startsAt ?? `${s.date}T${s.time || "00:00"}:00+08:00`);
+export const addDays = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY).toISOString().slice(0, 10);
+export const dayLabel = (date: string, options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-MY", { timeZone: "UTC", ...options }).format(new Date(`${date}T00:00:00Z`));
+export const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 
 /** "Today at 09:00", "Tomorrow at 09:00", "In 3 days, Thursday" or "Day 2 of 3, now". */
-function whenText(s: CalendarSession, today: string, running: boolean) {
+export function whenText(s: CalendarSession, today: string, running: boolean) {
   const days = daySpan(s.date, lastDay(s));
   if (running) return days > 1 ? `Happening now, day ${daySpan(s.date, today)} of ${days}` : `Happening now, until ${s.endTime}`;
   const away = daySpan(today, s.date) - 1;
@@ -34,7 +34,7 @@ function whenText(s: CalendarSession, today: string, running: boolean) {
   return away < 7 ? `In ${away} days, ${dayLabel(s.date, { weekday: "long" })}` : `In ${away} days`;
 }
 
-type Attention = { id: string; tone: "danger" | "warning"; icon: LucideIcon; title: string; detail: string; action: string; open: () => void };
+export type Attention = { id: string; tone: "danger" | "warning"; icon: LucideIcon; title: string; detail: string; action: string; open: () => void };
 
 export function TrainingOverview({ dashboard, sessions, tools, onNavigate, onOpenTraining, onOpenDate }: Props) {
   const now = new Date();
@@ -52,20 +52,8 @@ export function TrainingOverview({ dashboard, sessions, tools, onNavigate, onOpe
     return { date, items: sessions.filter(s => s.date <= date && date <= lastDay(s)) };
   });
 
-  const soon = addDays(today, 14), week = addDays(today, 7), monthAgo = addDays(today, -30);
-  const attention: Attention[] = [];
-  for (const s of ended.filter(s => lastDay(s) >= monthAgo && !isDraft(s)).reverse()) {
-    const unmarked = s.attendees.filter(p => p.status === "Required" && !p.checkedInAt).length;
-    if (unmarked) attention.push({ id: `att-${s.id}`, tone: "danger", icon: QrCode, title: `Attendance not finished for ${s.title}`, detail: `${plural(unmarked, "person", "people")} not marked. Ended ${dateRangeText(lastDay(s))}.`, action: "Mark attendance", open: () => onOpenTraining(s.id, "attendance") });
-  }
-  for (const s of upcoming.filter(s => s.date <= soon && !isDraft(s))) {
-    const people = s.attendees.filter(booked);
-    const missing = [!s.venue && "venue", !s.trainer && "trainer"].filter(Boolean);
-    if (!people.length) attention.push({ id: `ppl-${s.id}`, tone: "warning", icon: UsersRound, title: `No participants in ${s.title}`, detail: `Starts ${dateRangeText(s.date)}. Add people so invitations go out.`, action: "Add people", open: () => onOpenTraining(s.id, "people") });
-    if (missing.length) attention.push({ id: `det-${s.id}`, tone: "warning", icon: MapPin, title: `${s.title} has no ${missing.join(" or ")}`, detail: `Starts ${dateRangeText(s.date)}. Participants see these details in their invitation.`, action: "Edit details", open: () => onOpenTraining(s.id, "details") });
-    const noEmail = people.filter(p => !p.email).length;
-    if (noEmail && s.date <= week) attention.push({ id: `mail-${s.id}`, tone: "warning", icon: MailX, title: `${plural(noEmail, "person", "people")} in ${s.title} will not get an email`, detail: "Share the time and venue with them directly.", action: "See who", open: () => onOpenTraining(s.id, "people") });
-  }
+  const soon = addDays(today, 14);
+  const attention = trainingAttention(sessions, onOpenTraining, now);
 
   const nextMonth = upcoming.filter(s => s.date <= addDays(today, 30));
   const bookedSoon = nextMonth.reduce((sum, s) => sum + s.attendees.filter(booked).length, 0);
@@ -121,7 +109,7 @@ export function TrainingOverview({ dashboard, sessions, tools, onNavigate, onOpe
   </section>;
 }
 
-function NextUp({ session: s, running, today, onOpenTraining }: { session: CalendarSession; running: boolean; today: string; onOpenTraining: Props["onOpenTraining"] }) {
+export function NextUp({ session: s, running, today, onOpenTraining }: { session: CalendarSession; running: boolean; today: string; onOpenTraining: Props["onOpenTraining"] }) {
   const people = s.attendees.filter(booked);
   const capacity = Math.max(s.capacity || 0, people.length, 1);
   const checkedIn = people.filter(p => p.checkedInAt).length;
@@ -147,4 +135,28 @@ function NextUp({ session: s, running, today, onOpenTraining }: { session: Calen
       {!running && people.length === 0 && <span className="ov-next-warn"><AlertTriangle size={15} />No participants yet</span>}
     </div>
   </section>;
+}
+
+/** Training items HR should act on: unmarked attendance and upcoming trainings missing details. */
+export function trainingAttention(sessions: CalendarSession[], onOpenTraining: (id: string, tab: TrainingTab) => void, now = new Date()): Attention[] {
+  const today = malaysiaDate(now);
+  const byStart = [...sessions].sort((a, b) => startOf(a).getTime() - startOf(b).getTime());
+  const upcoming = byStart.filter(s => trainingPhase(s, now) === "upcoming");
+  const ended = byStart.filter(s => trainingPhase(s, now) === "ended");
+  const soon = addDays(today, 14), week = addDays(today, 7), monthAgo = addDays(today, -30);
+  const attention: Attention[] = [];
+  for (const s of ended.filter(s => lastDay(s) >= monthAgo && !isDraft(s)).reverse()) {
+    const unmarked = s.attendees.filter(p => p.status === "Required" && !p.checkedInAt).length;
+    if (unmarked) attention.push({ id: `att-${s.id}`, tone: "danger", icon: QrCode, title: `Attendance not finished for ${s.title}`, detail: `${plural(unmarked, "person", "people")} not marked. Ended ${dateRangeText(lastDay(s))}.`, action: "Mark attendance", open: () => onOpenTraining(s.id, "attendance") });
+  }
+  for (const s of upcoming.filter(s => s.date <= soon && !isDraft(s))) {
+    const people = s.attendees.filter(booked);
+    const missing = [!s.venue && "venue", !s.trainer && "trainer"].filter(Boolean);
+    if (!people.length) attention.push({ id: `ppl-${s.id}`, tone: "warning", icon: UsersRound, title: `No participants in ${s.title}`, detail: `Starts ${dateRangeText(s.date)}. Add people so invitations go out.`, action: "Add people", open: () => onOpenTraining(s.id, "people") });
+    if (missing.length) attention.push({ id: `det-${s.id}`, tone: "warning", icon: MapPin, title: `${s.title} has no ${missing.join(" or ")}`, detail: `Starts ${dateRangeText(s.date)}. Participants see these details in their invitation.`, action: "Edit details", open: () => onOpenTraining(s.id, "details") });
+    const noEmail = people.filter(p => !p.email).length;
+    if (noEmail && s.date <= week) attention.push({ id: `mail-${s.id}`, tone: "warning", icon: MailX, title: `${plural(noEmail, "person", "people")} in ${s.title} will not get an email`, detail: "Share the time and venue with them directly.", action: "See who", open: () => onOpenTraining(s.id, "people") });
+  }
+
+  return attention;
 }

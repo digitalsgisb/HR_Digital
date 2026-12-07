@@ -1761,3 +1761,55 @@ body.fleet-access-mode { min-height: 100svh; overflow: visible; }
 @media (prefers-reduced-motion: reduce) { .ov-live, .ov-fill-bar i { animation: none; } }
 .ov-horizon > header, .ov-attention > header, .ov-coming > header { position: static; display: flex; flex-wrap: nowrap; min-height: 0; padding: 0; border: 0; background: none; }
 .ov-horizon h2, .ov-attention h2, .ov-coming h2, .ov-link { white-space: nowrap; }
+
+/* Dashboard: today across training and cars, then cars, then what needs doing. */
+.dash-today { gap: 18px; }
+.dash-today-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 18px; }
+.dash-today-head h2 { margin-top: 12px; font-size: 38px; }
+.dash-today-head .ov-next-lead { margin-top: 8px; }
+.dash-agenda { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
+.dash-agenda button { display: grid; grid-template-columns: auto 28px minmax(0, 1fr); align-items: center; gap: 10px; width: 100%; padding: 10px 12px; border: 1px solid rgba(255,255,255,.12); border-radius: var(--r-md); color: #fff; background: rgba(255,255,255,.05); text-align: left; cursor: pointer; }
+.dash-agenda button:hover { background: rgba(255,255,255,.1); }
+.dash-agenda button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.dash-agenda time { font-size: var(--fs-lg); font-weight: 800; font-variant-numeric: tabular-nums; }
+.dash-agenda .dash-kind { color: #fff; background: rgba(255,255,255,.12); }
+.dash-agenda-body strong { display: flex; align-items: center; gap: 8px; overflow: hidden; font-size: var(--fs-md); white-space: nowrap; text-overflow: ellipsis; }
+.dash-agenda-body small { display: block; margin-top: 2px; overflow: hidden; color: rgba(255,255,255,.62); font-size: var(--fs-sm); white-space: nowrap; text-overflow: ellipsis; }
+.dash-kind { display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--r-sm); }
+.dash-kind.kind-training { color: var(--ink); background: var(--soft); }
+.dash-kind.kind-car { color: var(--info); background: var(--info-soft); }
+
+.dash-cars, .dash-hours { display: grid; gap: 14px; padding: 20px; }
+.dash-cars > header, .dash-hours > header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; }
+.dash-cars h2, .dash-hours h2 { margin: 0; font-size: var(--fs-xl); letter-spacing: -.02em; }
+.dash-cars .ov-link, .dash-hours .ov-link { margin-left: auto; }
+.dash-car-counts { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0; color: var(--muted); font-size: var(--fs-sm); font-weight: 700; }
+.dash-car-counts span { display: inline-flex; align-items: center; gap: 6px; }
+.dash-car-counts i { width: 8px; height: 8px; border-radius: 50%; background: var(--car-tone); }
+.car-available { --car-tone: #157352; }
+.car-booked { --car-tone: #2f67b3; }
+.car-in-use, .car-collecting { --car-tone: #17181a; }
+.car-overdue { --car-tone: #b42318; }
+.car-service { --car-tone: #9a6312; }
+.dash-car-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; }
+.dash-car { display: grid; gap: 2px; padding: 12px 14px 12px 16px; border: 1px solid var(--line); border-radius: var(--r-md); color: inherit; background: #fff; text-align: left; box-shadow: inset 3px 0 0 var(--car-tone); cursor: pointer; }
+.dash-car:hover { border-color: var(--line-strong); }
+.dash-car:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.dash-car-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.dash-car-top strong { font-size: var(--fs-lg); letter-spacing: .01em; }
+.dash-car-top em { padding: 2px 8px; border-radius: var(--r-pill); color: var(--car-tone); background: color-mix(in srgb, var(--car-tone) 10%, white); font-size: var(--fs-xs); font-style: normal; font-weight: 800; white-space: nowrap; }
+.dash-car > small { color: var(--muted); font-size: var(--fs-sm); }
+.dash-car-line { margin-top: 6px; overflow: hidden; color: var(--ink-2); font-size: var(--fs-sm); font-weight: 650; white-space: nowrap; text-overflow: ellipsis; }
+.dash-car.car-overdue { border-color: #f1c4c0; background: var(--danger-soft); }
+.dash-car.car-overdue .dash-car-line { color: var(--danger); }
+.dash-hours .chart-wrap { height: 280px; }
+.ov-coming .dash-kind { justify-self: end; }
+@media (max-width: 560px) {
+  .dash-today-head h2 { font-size: 30px; }
+  .dash-agenda { grid-template-columns: 1fr; }
+  .dash-cars .ov-link { margin-left: 0; }
+}
+.dash-agenda .is-late button { border-color: rgba(255,120,110,.55); background: rgba(180,35,24,.22); }
+.dash-late { padding: 1px 7px; border-radius: var(--r-pill); color: #fff; background: #b42318; font-size: var(--fs-xs); font-style: normal; font-weight: 800; }
+.dash-late, .dash-agenda .ov-live { flex: none; }
+.dash-agenda-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
