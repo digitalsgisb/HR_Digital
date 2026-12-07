@@ -31,8 +31,14 @@ export function StartTripForm({
   showCarPhoto = true,
   reservation,
   draftKey,
+  submitLabel,
+  requirePhoto = false,
 }: {
   reservation?: VehicleTrip;
+  /** Replaces the default submit button text. */
+  submitLabel?: string;
+  /** The driver page requires an odometer photo; HR may start without one. */
+  requirePhoto?: boolean;
   /** Saves typed fields and ticks on this phone until submitted (photos are not saved). */
   draftKey?: string;
   vehicles: Vehicle[];
@@ -82,6 +88,10 @@ export function StartTripForm({
     setError("");
     if (!driver) {
       setError("Choose the driver's department, position and name, or enter the guest's full name.");
+      return;
+    }
+    if (requirePhoto && !odometerPhoto) {
+      setError("Take a photo of the odometer before starting the trip.");
       return;
     }
     if (!Object.values(checks).every(Boolean)) {
@@ -303,7 +313,7 @@ export function StartTripForm({
             "Starting…"
           ) : (
             <>
-              <CarFront size={16} /> Confirm & start trip
+              <CarFront size={16} /> {submitLabel ?? "Confirm & start trip"}
             </>
           )}
         </button>
@@ -318,9 +328,15 @@ export function CompleteTripForm({
   onSubmit,
   showCarPhoto = true,
   draftKey,
+  submitLabel,
+  requirePhoto = false,
 }: {
   vehicle: Vehicle;
   trip: VehicleTrip;
+  /** Replaces the default submit button text. */
+  submitLabel?: string;
+  /** The driver page requires an odometer photo; HR may close a trip without one. */
+  requirePhoto?: boolean;
   showCarPhoto?: boolean;
   /** Saves typed fields and ticks on this phone until submitted (photos are not saved). */
   draftKey?: string;
@@ -353,6 +369,10 @@ export function CompleteTripForm({
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setError("");
+    if (requirePhoto && !odometerPhoto) {
+      setError("Take a photo of the odometer to end the trip.");
+      return;
+    }
     if (
       !checks.interiorClean ||
       !checks.fuelCardReturned ||
@@ -553,7 +573,7 @@ export function CompleteTripForm({
             "Completing…"
           ) : (
             <>
-              <CheckCircle2 size={16} /> Complete return
+              <CheckCircle2 size={16} /> {submitLabel ?? "Complete return"}
             </>
           )}
         </button>

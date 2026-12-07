@@ -4,12 +4,12 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma.js";
 import { AttendanceError } from "./attendance.js";
 import { departmentWithHod } from "./department-hod.js";
-import { newTripToken, tripLinkDelivery } from "./fleet-email.js";
+import { tripLinkDelivery } from "./fleet-email.js";
 
 export const SLOT_MS = 30 * 60000;
 export const MAX_AHEAD_MS = 14 * 86400000;
 export const MAX_LENGTH_MS = 3 * 86400000;
-/** Check-in opens this long before the booked start, and the booking is released this long after it. */
+/** A booked trip can start this long before its booked start, and is released this long after it. */
 export const CHECK_IN_WINDOW_MS = 30 * 60000;
 
 /** Statuses that occupy a car's calendar. BOOKED does not hold the car yet; the other two do. */
@@ -98,15 +98,15 @@ export async function createBooking(tx: Tx, employee: Driver, input: BookingInpu
   return tx.vehicleTrip.create({ data: {
     ...input, driverEmployeeId: employee.employeeId, driverName: employee.name!,
     status: window.immediate ? "AWAITING_DEPARTURE" : "BOOKED",
-    // A future booking is listed by its start; check-in resets startedAt to the real time.
+    // A future booking is listed by its start; starting the trip resets startedAt to the real time.
     ...(window.immediate ? {} : { startedAt: window.from }),
     bookedFrom: window.from, expectedReturnAt: window.to,
     odometerStart: vehicle.mileage, fuelBefore: 0, conditionBefore: "GOOD", checksBefore: {},
-    resumeToken: newTripToken(), linkEmailDueAt: now, returnReminderDueAt: window.to
+    linkEmailDueAt: now, returnReminderDueAt: window.to
   }, include: { vehicle: true } });
 }
 
-/** Turns a booking into a key-collection reservation at the HR table. */
+/** Claims the car for a booking when its driver starts the trip. */
 export async function checkInBooking(tx: Tx, tripId: string, driverEmployeeId: string, now = new Date()) {
   const reference = await tx.vehicleTrip.findUnique({ where: { id: tripId }, select: { vehicleId: true } });
   if (!reference) throw new AttendanceError(404, "Booking not found.");
@@ -116,8 +116,8 @@ export async function checkInBooking(tx: Tx, tripId: string, driverEmployeeId: s
   if (trip.driverEmployeeId !== driverEmployeeId) throw new AttendanceError(403, "This booking belongs to another employee.");
   if (trip.archivedAt || trip.status !== "BOOKED") throw new AttendanceError(409, "This booking is no longer open. Reload the page.");
   const from = trip.bookedFrom ?? trip.startedAt;
-  if (now.getTime() < from.getTime() - CHECK_IN_WINDOW_MS) throw new AttendanceError(409, `Check-in opens at ${myt(new Date(from.getTime() - CHECK_IN_WINDOW_MS))}.`);
-  if (now.getTime() > from.getTime() + CHECK_IN_WINDOW_MS) throw new AttendanceError(409, "This booking was not checked in within 30 minutes of its start and has been released. Make a new booking.");
+  if (now.getTime() < from.getTime() - CHECK_IN_WINDOW_MS) throw new AttendanceError(409, `You can start this trip from ${myt(new Date(from.getTime() - CHECK_IN_WINDOW_MS))}.`);
+  if (now.getTime() > from.getTime() + CHECK_IN_WINDOW_MS) throw new AttendanceError(409, "This booking was not started within 30 minutes of its start and has been released. Make a new booking.");
   if (await tx.vehicleTrip.findFirst({ where: { vehicleId: trip.vehicleId, archivedAt: null, status: { in: holdingStatuses as ("AWAITING_DEPARTURE" | "IN_PROGRESS")[] } } }))
     throw new AttendanceError(409, "The car has not been returned by the previous driver yet. Please contact HR.");
   const reason = carUnavailableReason(trip.vehicle, now, true);
@@ -126,7 +126,7 @@ export async function checkInBooking(tx: Tx, tripId: string, driverEmployeeId: s
   return tx.vehicleTrip.update({ where: { id: trip.id }, data: { status: "AWAITING_DEPARTURE", startedAt: now, odometerStart: trip.vehicle.mileage }, include: { vehicle: true } });
 }
 
-/** Releases bookings nobody checked in for within 30 minutes of the start. */
+/** Releases bookings nobody started within 30 minutes of the start. */
 export async function releaseNoShows(now = new Date(), db: typeof prisma = prisma) {
   const released = await db.vehicleTrip.updateMany({
     where: { status: "BOOKED", archivedAt: null, bookedFrom: { lte: new Date(now.getTime() - CHECK_IN_WINDOW_MS) } },

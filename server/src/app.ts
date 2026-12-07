@@ -26,7 +26,8 @@ export const createApp = ({ auth = true }: { auth?: boolean } = {}) => {
 
   if (env.trustProxy) app.set("trust proxy", 1);
   app.disable("x-powered-by");
-  app.use(helmet());
+  // Trip history maps load their tiles from OpenStreetMap; everything else keeps helmet's defaults.
+  app.use(helmet({ contentSecurityPolicy: { directives: { "img-src": ["'self'", "data:", "https://tile.openstreetmap.org"] } } }));
   app.use(cors({ origin: env.clientOrigin }));
   app.use(express.json({ limit: "8mb" }));
   app.use("/training/evaluate", createEvaluationEntryRouter());

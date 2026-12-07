@@ -1007,12 +1007,6 @@ body.fleet-access-mode { min-height: 100svh; overflow: visible; }
 @media(max-width:600px){.tracker-grid{grid-template-columns:1fr}.tracker-stats{grid-template-columns:repeat(2,1fr)}}
 
 /* Personal trip link on the company-car page */
-.vehicle-usage-page .fleet-trip-link { display: grid; gap: 12px; padding: 20px; border: 2px solid var(--danger); }
-.fleet-trip-link h2 { font-size: var(--fs-lg); }
-.fleet-trip-link-alert { margin: 0; padding: 10px 12px; border-radius: var(--r-sm); background: var(--danger); color: #fff; font-weight: 800; letter-spacing: .01em; }
-.fleet-trip-link-only { padding: 10px 12px; border-radius: var(--r-sm); background: var(--danger-soft); color: var(--danger); }
-.fleet-trip-link-url { width: 100%; min-width: 0; padding: 10px 12px; border: 1px solid var(--line, #d0d5dd); border-radius: var(--r-sm); font: inherit; font-size: var(--fs-sm, 13px); background: var(--surface, #fff); color: inherit; }
-.fleet-trip-link .toolbar-actions { flex-wrap: wrap; }
 
 /* Booking window picker and bookings */
 .booking-window { display: grid; gap: 12px; margin: 0; padding: 0; border: 0; min-width: 0; }
@@ -1043,8 +1037,6 @@ body.fleet-access-mode { min-height: 100svh; overflow: visible; }
 /* Departure location consent and arrival */
 .fleet-location-consent { display: flex; gap: 10px; align-items: flex-start; margin: 0 20px; padding: 12px; border: 1px dashed var(--muted); border-radius: var(--r-sm); font-size: var(--fs-sm, 13px); line-height: 1.45; }
 .fleet-location-consent input { margin-top: 3px; flex-shrink: 0; }
-.fleet-arrive { border-bottom: 1px solid #eeeae8; }
-.fleet-arrived { margin: 0 20px; padding: 10px 12px; border-radius: var(--r-sm); background: var(--green-light); color: var(--green); font-weight: 700; }
 
 /* Live board */
 .fleet-board { gap: 14px; }
@@ -1098,14 +1090,6 @@ body.fleet-access-mode { min-height: 100svh; overflow: visible; }
 }
 
 /* Public page: car opened from its own QR */
-.fleet-scanned-car-head { display: flex; align-items: center; gap: 14px; }
-.fleet-scanned-car-head img { width: 88px; height: 62px; border-radius: var(--r-sm); object-fit: cover; }
-.fleet-scanned-car-head small { display: block; color: var(--muted); font-weight: 700; letter-spacing: .08em; }
-.fleet-scanned-car-head h2 { margin: 2px 0; }
-.fleet-scanned-status { margin: 0; padding: 10px 12px; border-radius: var(--r-sm); }
-.fleet-scanned-status.is-free { background: var(--green-light); color: var(--green); }
-.fleet-scanned-status.is-busy { background: var(--blue-light); color: var(--blue); }
-.fleet-scanned-status.is-service { background: var(--danger-soft); color: var(--danger); }
 
 /* In-car QR sticker sheet */
 .car-stickers { display: grid; gap: 14px; padding: 20px; }
@@ -1237,8 +1221,7 @@ body.fleet-access-mode { min-height: 100svh; overflow: visible; }
   .fleet-car-thumbnail { width: 72px; height: 50px; }
 }
 
-/* Trip card: the forms inside carry their own padding, so the card adds none */
-.vehicle-usage-page .fleet-trip-card { padding: 0; overflow: hidden; }
+/* Trip forms on the driver page */
 .vehicle-usage-page .fleet-form-step { align-items: flex-start; }
 .vehicle-usage-page .fleet-form-step > span { margin-top: 1px; flex-shrink: 0; }
 .vehicle-usage-page .field, .vehicle-usage-page .field > span { font-weight: 600; }
@@ -1313,16 +1296,6 @@ body.fleet-access-mode { min-height: 100svh; overflow: visible; }
 @keyframes fleetNotice { from { background: var(--notice-flash); } to { background: white; } }
 
 /* Trip link: calm, with the recovery route as a footnote */
-.vehicle-usage-page .fleet-trip-link { gap: 14px; border: 1px solid var(--line); }
-.fleet-trip-link-head { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 12px; align-items: start; }
-.fleet-trip-link-head > span { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: #17181a; color: white; }
-.fleet-trip-link-head h2 { margin: 0 0 4px; font-size: var(--fs-xl); }
-.fleet-trip-link-head p, .fleet-trip-link-delivery { margin: 0; color: var(--muted); line-height: 1.45; }
-.fleet-trip-link-delivery { font-weight: 600; color: #12402c; }
-.fleet-trip-link-only { margin: 0; padding: 10px 12px; border-radius: var(--r-sm); background: #fbeaec; color: #7d1527; font-weight: 600; }
-.fleet-trip-link-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.fleet-trip-link-actions .button:only-child { grid-column: 1 / -1; }
-.fleet-trip-link-note { margin: 0; padding-top: 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: var(--fs-md); line-height: 1.45; }
 @media (prefers-reduced-motion: reduce) { .vehicle-usage-page .fleet-notice { animation: none; } }
 
 /* Training evaluations */
@@ -1817,3 +1790,150 @@ body.fleet-access-mode { min-height: 100svh; overflow: visible; }
 .dash-late { padding: 1px 7px; border-radius: var(--r-pill); color: #fff; background: #b42318; font-size: var(--fs-xs); font-style: normal; font-weight: 800; }
 .dash-late, .dash-agenda .ov-live { flex: none; }
 .dash-agenda-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Fleet: the trip, one stage at a time. The stage strip is the page's one bold element. */
+.vehicle-usage-page .trip-stage { padding: 0; overflow: hidden; }
+.trip-stages { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 0; padding: 20px 20px 0; list-style: none; }
+.trip-stages li { display: grid; gap: 8px; }
+.trip-stage-bar { height: 10px; border-radius: 5px; background: var(--line); }
+.trip-stage-label { color: var(--subtle); font-size: var(--fs-md); font-weight: 600; }
+.trip-stages li[data-state="done"] .trip-stage-bar { background: var(--ink); }
+.trip-stages li[data-state="done"] .trip-stage-label { color: var(--muted); }
+.trip-stages li[data-state="current"] .trip-stage-bar { background: var(--ink); box-shadow: 0 0 0 3px var(--panel), 0 0 0 5px var(--ink); }
+.trip-stages li[data-state="current"] .trip-stage-label { color: var(--ink); font-weight: 800; }
+.trip-stage-body { display: grid; gap: 16px; padding: 24px 20px 20px; }
+.trip-stage-body h2 { margin: 0; font-size: var(--fs-3xl); line-height: 1.15; letter-spacing: -.03em; }
+.trip-stage-car { display: flex; align-items: center; gap: 14px; }
+.trip-stage-car img { width: 96px; height: 64px; border-radius: var(--r-sm); object-fit: cover; flex-shrink: 0; }
+.trip-stage-car > div { display: grid; gap: 4px; min-width: 0; }
+.trip-stage-car .fleet-plate { justify-self: start; }
+.trip-stage-car > div > span:last-child { color: var(--muted); font-size: var(--fs-lg); }
+.trip-stage-facts { display: grid; gap: 10px; margin: 0; padding: 14px 0; border-block: 1px solid var(--line); }
+.trip-stage-facts div { display: flex; justify-content: space-between; gap: 16px; }
+.trip-stage-facts dt { color: var(--muted); }
+.trip-stage-facts dd { margin: 0; font-weight: 700; text-align: right; overflow-wrap: anywhere; }
+.trip-stage-hint { margin: 0; font-size: var(--fs-lg); line-height: 1.5; }
+.trip-stage-action { width: 100%; min-height: 58px; font-size: var(--fs-xl); }
+.trip-stage-form { border-top: 1px solid var(--line); scroll-margin-top: 12px; }
+.trip-stage-form > h3 { margin: 0; padding: 20px 20px 0; font-size: var(--fs-2xl); }
+.trip-stage-form .fleet-location-consent { margin-top: 16px; }
+.trip-stage-form > .trip-stage-link { display: block; margin: 0 auto 18px; }
+.trip-stage-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; padding: 14px 20px; border-top: 1px solid var(--line); background: var(--soft); color: var(--muted); font-size: var(--fs-md); }
+.trip-stage-link { padding: 8px 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: var(--fs-md); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.trip-stage-link:hover { color: var(--ink); }
+.trip-stage-link:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 4px; }
+.trip-stage-link:disabled { opacity: .5; cursor: default; }
+.trip-done { justify-items: start; }
+.trip-done-icon { display: grid; place-items: center; width: 60px; height: 60px; border-radius: 18px; background: var(--ink); color: var(--panel); }
+.fleet-welcome-back { display: grid; gap: 14px; }
+.fleet-welcome-back p { margin: 0; font-size: var(--fs-lg); }
+.fleet-welcome-back p span { color: var(--muted); }
+.fleet-welcome-back .trip-stage-link { justify-self: start; }
+@media (max-width: 420px) {
+  .trip-stages { padding: 16px 16px 0; }
+  .trip-stage-body { padding: 20px 16px 16px; }
+  .trip-stage-body h2 { font-size: var(--fs-2xl); }
+  .trip-stage-foot { padding: 12px 16px; }
+}
+
+/* Trip history: start and end map */
+.history-map .trip-map { height: 260px; margin-top: 12px; border-radius: var(--r-sm); border: 1px solid var(--line); z-index: 0; }
+.trip-map-loading { margin: 12px 0 0; color: var(--muted); }
+
+/* Fleet: each action has its own colour, in liquid glass.
+   Book = blue (plan), Start trip = green (go), End trip = amber (coming back), Cancel = red, Continue/Done = ink. */
+.vehicle-usage-page {
+  --tone-ink: #17181a;
+  --tone-book: #2f5fa8;
+  --tone-go: #177957;
+  --tone-end: #9a5b0c;
+  --tone-stop: #b42318;
+  --tone: var(--tone-ink);
+  /* Darker than the app's shared dark glass: over this light page it must still read as black. */
+  --fleet-glass: rgb(20 21 23 / .92);
+}
+.fleet-booking, .fleet-book-tone { --tone: var(--tone-book); }
+.trip-stage[data-tone="go"] { --tone: var(--tone-go); }
+.trip-stage[data-tone="end"] { --tone: var(--tone-end); }
+.trip-stage[data-tone="done"] { --tone: var(--tone-ink); }
+
+/* Tinted glass: a translucent body of the action colour, a bright top edge and a soft coloured glow. */
+.vehicle-usage-page .button-primary {
+  position: relative;
+  border: 1px solid color-mix(in srgb, var(--tone) 70%, white);
+  color: #fff;
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / .22) 0%, rgb(255 255 255 / .06) 48%, rgb(0 0 0 / .06) 100%),
+    color-mix(in srgb, var(--tone) 92%, transparent);
+  -webkit-backdrop-filter: blur(12px) saturate(170%);
+  backdrop-filter: blur(12px) saturate(170%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / .45),
+    inset 0 -1px 0 rgb(0 0 0 / .18),
+    0 8px 22px color-mix(in srgb, var(--tone) 32%, transparent);
+  text-shadow: 0 1px 1px rgb(0 0 0 / .18);
+  transition: transform var(--dur-press) var(--ease), box-shadow var(--dur-state) var(--ease), filter var(--dur-state) var(--ease);
+}
+.vehicle-usage-page .button-primary:hover:not(:disabled) { background: linear-gradient(180deg, rgb(255 255 255 / .26) 0%, rgb(255 255 255 / .08) 48%, rgb(0 0 0 / .08) 100%), var(--tone); box-shadow: inset 0 1px 0 rgb(255 255 255 / .5), inset 0 -1px 0 rgb(0 0 0 / .2), 0 12px 28px color-mix(in srgb, var(--tone) 40%, transparent); }
+.vehicle-usage-page .button-primary:active:not(:disabled) { transform: scale(.985); }
+.vehicle-usage-page .button-primary:disabled { color: rgb(255 255 255 / .9); background: color-mix(in srgb, var(--tone) 45%, #b9b6b4); border-color: transparent; box-shadow: none; text-shadow: none; }
+.vehicle-usage-page .button-primary:focus-visible { outline: 3px solid color-mix(in srgb, var(--tone) 55%, white); outline-offset: 2px; }
+
+/* Clear glass for quieter buttons. */
+.vehicle-usage-page .button-secondary {
+  border: 1px solid rgb(23 24 26 / .1);
+  color: var(--ink);
+  background: linear-gradient(180deg, rgb(255 255 255 / .9), rgb(255 255 255 / .62));
+  -webkit-backdrop-filter: blur(12px) saturate(160%);
+  backdrop-filter: blur(12px) saturate(160%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .9), 0 2px 8px rgb(23 24 26 / .06);
+}
+
+/* The stage strip takes the colour of the action on screen. */
+.trip-stages li[data-state="current"] .trip-stage-bar { background: var(--tone); box-shadow: 0 0 0 3px var(--panel), 0 0 0 5px var(--tone); }
+.trip-stages li[data-state="current"] .trip-stage-label { color: var(--tone); }
+.trip-stage-form > h3 { color: var(--tone); }
+.trip-done-icon { background: var(--tone); }
+.trip-stage-cancel { color: var(--tone-stop); }
+.trip-stage-cancel:hover { color: #8a1a12; }
+
+/* Frosted dark glass for the parts that float above the page. */
+.fleet-header-shell {
+  background: var(--fleet-glass);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border-bottom: 1px solid var(--glass-edge-dark);
+  box-shadow: var(--glass-shine-dark), 0 5px 18px rgb(0 0 0 / .12);
+}
+.vehicle-usage-page .vehicle-usage-brand { background: transparent; }
+.fleet-tabbar {
+  background: var(--fleet-glass);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border-top: 1px solid var(--glass-edge-dark);
+  box-shadow: var(--glass-shine-dark), 0 -6px 24px rgb(0 0 0 / .14);
+}
+@media (min-width: 760px) { .fleet-tabbar { border: 1px solid var(--glass-edge-dark); } }
+.fleet-sheet {
+  background: var(--fleet-glass);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-edge-dark);
+  box-shadow: var(--glass-shine-dark), 0 18px 50px rgb(0 0 0 / .35);
+}
+.fleet-sheet-layer { -webkit-backdrop-filter: blur(1.5px); backdrop-filter: blur(1.5px); }
+
+/* Without blur support, or when the viewer asks for less transparency, glass turns solid. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .fleet-header-shell, .fleet-tabbar, .fleet-sheet { background: #17181a; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .fleet-header-shell, .fleet-tabbar, .fleet-sheet { background: #17181a; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .vehicle-usage-page .button-primary { background: var(--tone); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+
+/* Booking form: the chosen car and Now/Later take the Book colour. */
+.fleet-booking .fleet-car-option:has(input:checked) { border-color: var(--tone); box-shadow: inset 4px 0 0 var(--tone), 0 6px 18px color-mix(in srgb, var(--tone) 14%, transparent); }
+.fleet-booking .fleet-car-option:has(input:focus-visible) { outline-color: var(--tone); }
+.fleet-booking .fleet-car-option:has(input:checked) .fleet-car-tick { border-color: var(--tone); background: var(--tone); }
+.vehicle-usage-page .fleet-booking .toolbar-actions button[aria-pressed="true"] { border-color: var(--tone); background: linear-gradient(180deg, rgb(255 255 255 / .2), rgb(255 255 255 / 0) 55%), var(--tone); box-shadow: inset 0 1px 0 rgb(255 255 255 / .4); color: #fff; }

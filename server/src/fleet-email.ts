@@ -1,4 +1,3 @@
-import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import type { SendMailOptions } from "nodemailer";
 import { env } from "./env.js";
@@ -15,21 +14,14 @@ const linkStatuses = ["BOOKED", ...openStatuses] as const;
 export type FleetNoticeKind = "NO_SHOW" | "HR_CHANGED" | "HR_CANCELLED";
 type FleetEmailKind = "link" | "reminder" | FleetNoticeKind;
 
-export const newTripToken = () => randomBytes(24).toString("base64url");
-export const tripTokenPattern = /^[A-Za-z0-9_-]{32}$/;
-
-// The public company-car page is served at /fleet/ on the client origin.
+// The public company-car page is served at /fleet/ on the client origin. Emails link there;
+// the driver gets back to their trip by entering their employee ID, not by a personal link.
 export const fleetPageUrl = () => new URL("/fleet/", process.env.FLEET_BASE_URL?.trim() || env.clientOrigin).toString();
-export const fleetTripUrl = (token: string) => {
-  const url = new URL(fleetPageUrl());
-  url.searchParams.set("trip", token);
-  return url.toString();
-};
 
 type Contact = Parameters<typeof resolvedHod>[0] & { email: string | null; name: string | null; employeeId: string };
 const validEmail = (value: string | null | undefined) => !!value && z.string().trim().email().safeParse(value).success;
 
-// The employee gets their own link; without an email it goes to their HOD to forward.
+// The employee gets the confirmation; without an email it goes to their HOD to forward.
 export function tripLinkRecipient(employee: Contact | null): { to: string; role: "employee" | "hod"; name: string } | null {
   if (!employee) return null;
   if (validEmail(employee.email)) return { to: employee.email!.trim().toLowerCase(), role: "employee", name: employee.name || employee.employeeId };
@@ -53,53 +45,54 @@ const myt = (date: Date | null) => date ? new Intl.DateTimeFormat("en-MY", { tim
 
 type TripForEmail = { driverName: string; driverEmployeeId: string; destination: string; expectedReturnAt: Date | null; bookedFrom?: Date | null; status: string; vehicle: { plate: string; model: string } };
 
+const scan = "Scan the company car QR and enter your employee ID";
+
 function emailCopy(kind: FleetEmailKind, trip: TripForEmail, forHod: boolean, reminderNumber: number) {
   const plate = trip.vehicle.plate;
   const whose = forHod ? `${trip.driverName}'s` : "Your";
   const forward = forHod ? ` ${trip.driverName} has no email address on file; please let them know.` : "";
+  const action = "Open company cars";
   switch (kind) {
     case "link": {
       const booked = trip.status === "BOOKED";
       return {
-        subject: forHod ? `${booked ? "Car booking" : "Trip link"} for ${trip.driverName} – please forward (${plate})` : booked ? `Your company car booking – ${plate}` : `Your company car trip link – ${plate}`,
-        title: booked ? "Your company car booking" : "Your company car trip link",
-        intro: (forHod ? `${trip.driverName} (${trip.driverEmployeeId}) has ${booked ? "booked" : "reserved"} a company car but has no email address on file. Please forward this link to them. ` : "")
+        subject: forHod ? `Car ${booked ? "booking" : "reservation"} for ${trip.driverName} – please forward (${plate})` : `Your company car ${booked ? "booking" : "reservation"} – ${plate}`,
+        title: booked ? "Your company car booking" : "Your company car reservation",
+        intro: (forHod ? `${trip.driverName} (${trip.driverEmployeeId}) has ${booked ? "booked" : "reserved"} a company car but has no email address on file. Please let them know. ` : "")
           + (booked
-            ? "On the day, open this link at the HR table to check in and collect the key. Check-in opens 30 minutes before the start. A booking not checked in within 30 minutes of its start is released for others."
-            : "Use this link to reopen your trip at any time: to confirm departure after collecting the key and to key in the return details. You do not need to scan the HR QR again."),
-        action: booked ? "Open my booking" : "Open my trip", showLink: true
+            ? `On the day, collect the key from HR. ${scan} to start the trip, from 30 minutes before the booked time. A booking not started within 30 minutes of its start is released for others.`
+            : `Collect the key from HR. ${scan} to start the trip.`)
+          + " When you are back, scan the QR again to end the trip, then put the key in the key box.",
+        action
       };
     }
     case "reminder":
       return {
-        subject: forHod ? `Reminder: ${trip.driverName} has not keyed in the car return (${plate})` : `Reminder: please key in your car return – ${plate}`,
-        title: "Please key in your car return",
+        subject: forHod ? `Reminder: ${trip.driverName} has not ended the car trip (${plate})` : `Reminder: please end your car trip – ${plate}`,
+        title: trip.status === "AWAITING_DEPARTURE" ? "Your car reservation is still open" : "Please end your car trip",
         intro: trip.status === "AWAITING_DEPARTURE"
-          ? `${whose} car reservation passed its expected return time without a departure. Open the trip to confirm departure, or cancel the reservation and return the key.`
-          : `${whose} trip passed its expected return time and the return details have not been keyed in. Open the trip and complete the return with the ending odometer photo and checks.${reminderNumber > 1 ? ` This is reminder ${reminderNumber}.` : ""}`,
-        action: "Key in the return", showLink: true
+          ? `${whose} car reservation passed its return time without the trip being started. ${scan} to start the trip, or cancel the reservation and return the key.`
+          : `${whose} trip passed its return time and has not been ended. ${scan}, then end the trip with the odometer reading and photo. Put the key in the key box.${reminderNumber > 1 ? ` This is reminder ${reminderNumber}.` : ""}`,
+        action
       };
     case "NO_SHOW":
-      return { subject: `Car booking released – ${plate}`, title: "Your car booking was released", intro: `${whose} booking was not checked in within 30 minutes of its start, so the car has been released for others. Make a new booking if you still need a car.${forward}`, action: "Book a car", showLink: false };
+      return { subject: `Car booking released – ${plate}`, title: "Your car booking was released", intro: `${whose} booking was not started within 30 minutes of its start, so the car has been released for others. Make a new booking if you still need a car.${forward}`, action: "Book a car" };
     case "HR_CHANGED":
-      return { subject: `Car booking changed by HR – ${plate}`, title: "HR changed your car booking", intro: `HR has updated ${forHod ? `${trip.driverName}'s` : "your"} car booking. The new details are below. Use the same trip link as before.${forward}`, action: "Open my booking", showLink: true };
+      return { subject: `Car booking changed by HR – ${plate}`, title: "HR changed your car booking", intro: `HR has updated ${forHod ? `${trip.driverName}'s` : "your"} car booking. The new details are below. ${scan} to see it.${forward}`, action };
     case "HR_CANCELLED":
-      return { subject: `Car booking cancelled by HR – ${plate}`, title: "HR cancelled your car booking", intro: `HR has cancelled ${forHod ? `${trip.driverName}'s` : "your"} car booking below. Contact HR if you still need a car.${forward}`, action: "Book a car", showLink: false };
+      return { subject: `Car booking cancelled by HR – ${plate}`, title: "HR cancelled your car booking", intro: `HR has cancelled ${forHod ? `${trip.driverName}'s` : "your"} car booking below. Contact HR if you still need a car.${forward}`, action: "Book a car" };
   }
 }
 
-export function renderFleetTripEmail(kind: FleetEmailKind, trip: TripForEmail, recipient: { role: "employee" | "hod"; name: string }, url: string, reminderNumber = 1) {
+export function renderFleetTripEmail(kind: FleetEmailKind, trip: TripForEmail, recipient: { role: "employee" | "hod"; name: string }, url = fleetPageUrl(), reminderNumber = 1) {
   const forHod = recipient.role === "hod";
   const car = `${trip.vehicle.plate} · ${trip.vehicle.model}`;
   const copy = emailCopy(kind, trip, forHod, reminderNumber);
   const { subject, title, intro, action } = copy;
-  // Closed bookings link to the fleet page, not the old trip.
-  if (!copy.showLink) url = fleetPageUrl();
-  const warning = "IF YOU LOSE THIS LINK: scan the HR car QR and enter your employee ID to find your trip again.";
   const rows: Array<[string, string]> = [["Driver", `${trip.driverName} (${trip.driverEmployeeId})`], ["Car", car], ["Destination", trip.destination],
     ...(trip.bookedFrom && kind !== "reminder" ? [["Booked from", `${myt(trip.bookedFrom)} · Malaysia time`] as [string, string]] : []),
     [trip.bookedFrom && kind !== "reminder" ? "Booked until" : "Expected return", `${myt(trip.expectedReturnAt)} · Malaysia time`]];
-  const text = `SUGIHARA GRAND INDUSTRIES SDN. BHD.\nHR Digital · Company cars\n\n${title}\n\nHello ${recipient.name},\n\n${intro}\n\n${rows.map(([label, value]) => `${label}: ${value}`).join("\n")}\n\n${action}: ${url}\n\n${copy.showLink ? `${warning}\n\n` : ""}If you need help, please contact Human Resources.\n\nThis message was sent by HR Digital.`;
+  const text = `SUGIHARA GRAND INDUSTRIES SDN. BHD.\nHR Digital · Company cars\n\n${title}\n\nHello ${recipient.name},\n\n${intro}\n\n${rows.map(([label, value]) => `${label}: ${value}`).join("\n")}\n\n${action}: ${url}\n\nIf you need help, please contact Human Resources.\n\nThis message was sent by HR Digital.`;
   const href = escapeHtml(url);
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>${escapeHtml(subject)}</title></head>
 <body style="margin:0;padding:24px 12px;background:#f2f2f2;font-family:Arial,Helvetica,sans-serif;color:#000">
@@ -112,7 +105,6 @@ export function renderFleetTripEmail(kind: FleetEmailKind, trip: TripForEmail, r
 <p style="margin:0 0 16px;font-size:15px;line-height:1.5">${escapeHtml(intro)}</p>
 <table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;margin:0 0 20px;font-size:14px">${rows.map(([label, value]) => `<tr><td style="padding:6px 0;color:#555555;width:130px;vertical-align:top">${escapeHtml(label)}</td><td style="padding:6px 0;font-weight:bold">${escapeHtml(value)}</td></tr>`).join("")}</table>
 <p style="margin:0 0 20px"><a href="${href}" style="display:inline-block;background:#000000;color:#ffffff;text-decoration:none;font-weight:bold;padding:12px 20px;border-radius:6px">${escapeHtml(action)}</a></p>
-${copy.showLink ? `<p style="margin:0 0 20px;padding:12px;border:2px solid #c62828;background:#fdecea;color:#8e1b1b;font-size:14px;font-weight:bold;line-height:1.4">${escapeHtml(warning)}</p>` : ""}
 <p style="margin:0;font-size:12px;color:#555555;word-break:break-all">${href}</p>
 </td></tr></table></body></html>`;
   return { subject, text, html };
@@ -123,14 +115,14 @@ type Send = (message: SendMailOptions) => Promise<{ rejected?: unknown[] }>;
 
 async function deliver(db: Db, sendMail: Send, tripId: string, kind: FleetEmailKind) {
   const trip = await db.vehicleTrip.findUnique({ where: { id: tripId }, include: { vehicle: true } });
-  if (!trip?.resumeToken) return { sent: false as const, reason: "closed" };
+  if (!trip) return { sent: false as const, reason: "closed" };
   // Notices describe a change, so they also go out for closed bookings; links and reminders only while open.
   const statuses: readonly string[] = kind === "link" ? linkStatuses : openStatuses;
   if ((kind === "link" || kind === "reminder") && (trip.archivedAt || !statuses.includes(trip.status))) return { sent: false as const, reason: "closed" };
   const employee = await db.employee.findFirst({ where: { employeeId: trip.driverEmployeeId }, include: { department: departmentWithHod } });
   const recipient = employee?.status === "ACTIVE" ? tripLinkRecipient(employee) : null;
   if (!recipient) return { sent: false as const, reason: "no-recipient" };
-  const content = renderFleetTripEmail(kind, trip, recipient, fleetTripUrl(trip.resumeToken), trip.returnRemindersSent + 1);
+  const content = renderFleetTripEmail(kind, trip, recipient, fleetPageUrl(), trip.returnRemindersSent + 1);
   const result = await sendMail({ from: env.smtpFrom, to: recipient.to, subject: content.subject, text: content.text, html: content.html,
     messageId: `<fleet-${kind.toLowerCase()}-${trip.id}-${kind === "reminder" ? trip.returnRemindersSent : kind === "link" ? 0 : Date.now()}@hr-digital.local>`,
     attachments: [{ filename: "sugihara-logo.png", content: emailLogo, contentType: "image/png", cid: emailLogoCid, contentDisposition: "inline" }] });

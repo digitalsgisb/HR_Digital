@@ -13,6 +13,7 @@
   "dependencies": {
     "@hr-training/shared": "*",
     "@tesseract.js-data/eng": "^1.0.0",
+    "leaflet": "^1.9.4",
     "lucide-react": "^0.468.0",
     "qrcode": "^1.5.4",
     "react": "^19.0.0",
@@ -21,6 +22,7 @@
     "tesseract.js": "^7.0.0"
   },
   "devDependencies": {
+    "@types/leaflet": "^1.9.12",
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",

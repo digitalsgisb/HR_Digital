@@ -80,12 +80,13 @@ export type VehicleTrip = {
   notesBefore?: string | null;
   notesAfter?: string | null;
   status: VehicleTripStatus;
-  resumeToken?: string | null;
   /** Booked start; expectedReturnAt is the booked end. */
   bookedFrom?: string | null;
   locationConsent?: boolean;
   arrivedAt?: string | null;
   vehicle?: Vehicle;
+  /** Where the phone was at start and end (HR history only). */
+  pings?: VehicleTripPing[];
 };
 
 export type VehicleTripPingKind = "DEPART" | "ARRIVE" | "RETURN";
@@ -100,7 +101,7 @@ export type FleetBoard = { now: string; cars: FleetBoardCar[] };
 /** A car's availability for a requested booking window. */
 export type VehicleAvailability = Pick<Vehicle, "id" | "plate" | "model" | "category" | "photo" | "mileage" | "status"> & { available: boolean; reason?: string };
 
-/** Where the personal trip link was emailed when a car was reserved. */
+/** Where the booking confirmation was emailed when a car was reserved. */
 export type TripLinkDelivery = "employee" | "hod" | "none";
 export type VehicleReservation = VehicleTrip & { linkDelivery: TripLinkDelivery };
 

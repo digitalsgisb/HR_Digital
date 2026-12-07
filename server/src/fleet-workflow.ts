@@ -5,8 +5,9 @@ import { AttendanceError, normalizeAttendanceName } from "./attendance.js";
 import { attachmentSchema } from "./training-portal.js";
 import { vehicleConditions } from "@hr-training/shared";
 import { departmentWithHod } from "./department-hod.js";
-import { newTripToken, tripLinkDelivery, tripTokenPattern } from "./fleet-email.js";
+import { tripLinkDelivery } from "./fleet-email.js";
 import { bookingWindow, checkInBooking, createBooking, scheduledStatuses } from "./vehicle-booking.js";
+const photoMissing = (photo: unknown) => typeof photo !== "string" || !photo.trim();
 import { locationFields, recordPing } from "./fleet-board.js";
 import { completeVehicleTrip, recognizeOdometer } from "./routes.js";
 export const departureSchema = identitySchema();
@@ -76,8 +77,12 @@ export function createFleetWorkflowRouter({ guest = false } = {}) {
         const employee = await verifyDriver(input);
         if (input.conditionBefore !== "GOOD")
             throw new AttendanceError(409, "Report this car's condition to HR before departure. Do not drive until cleared.");
-        const result = await prisma.$transaction(async (tx) => { const reference = await tx.vehicleTrip.findUniqueOrThrow({ where: { id: String(req.params.id) }, select: { vehicleId: true } }); await tx.$queryRaw`SELECT id FROM "Vehicle" WHERE id = ${reference.vehicleId} FOR UPDATE`; await tx.$queryRaw`SELECT id FROM "VehicleTrip" WHERE id = ${String(req.params.id)} FOR UPDATE`; const trip = await tx.vehicleTrip.findUniqueOrThrow({ where: { id: String(req.params.id) }, include: { vehicle: true } }); if (trip.driverEmployeeId !== employee.employeeId)
-            throw new AttendanceError(403, "This reservation belongs to another employee."); if (trip.vehicle.archivedAt || trip.vehicle.status !== "IN_USE")
+        if (photoMissing(input.odometerPhotoBefore)) throw new AttendanceError(400, "Take a photo of the odometer before starting the trip.");
+        const result = await prisma.$transaction(async (tx) => { const reference = await tx.vehicleTrip.findUniqueOrThrow({ where: { id: String(req.params.id) }, select: { vehicleId: true } }); await tx.$queryRaw`SELECT id FROM "Vehicle" WHERE id = ${reference.vehicleId} FOR UPDATE`; await tx.$queryRaw`SELECT id FROM "VehicleTrip" WHERE id = ${String(req.params.id)} FOR UPDATE`; let trip = await tx.vehicleTrip.findUniqueOrThrow({ where: { id: String(req.params.id) }, include: { vehicle: true } }); if (trip.driverEmployeeId !== employee.employeeId)
+            throw new AttendanceError(403, "This reservation belongs to another employee.");
+            // A booking made ahead is collected and started in one step: there is no separate check-in.
+            if (trip.status === "BOOKED") trip = await checkInBooking(tx, trip.id, employee.employeeId);
+            if (trip.vehicle.archivedAt || trip.vehicle.status !== "IN_USE")
             throw new AttendanceError(409, "This car is no longer cleared for departure."); if (input.odometerStart < trip.vehicle.mileage)
             throw new AttendanceError(400, `Starting mileage cannot be below ${trip.vehicle.mileage} km.`); const saved = await tx.vehicleTrip.updateMany({ where: { id: trip.id, archivedAt: null, status: "AWAITING_DEPARTURE" }, data: { ...input, status: "IN_PROGRESS", departedAt: new Date(), locationConsent: where.locationConsent, mileageMismatch: input.odometerStart !== trip.vehicle.mileage } }); if (!saved.count)
             throw new AttendanceError(409, "This trip is no longer awaiting departure. Reload the page."); await tx.vehicle.update({ where: { id: trip.vehicleId }, data: { mileage: input.odometerStart } }); if (where.locationConsent) await recordPing(tx, trip.id, "DEPART", where.location); return tx.vehicleTrip.findUniqueOrThrow({ where: { id: trip.id }, include: { vehicle: true } }); });
@@ -89,33 +94,11 @@ export function createFleetWorkflowRouter({ guest = false } = {}) {
     router.post("/vehicle-trips/lookup", async (req, res, next) => { try {
         const employee = await verifyDriver(identity.parse(req.body));
         const trips = await prisma.vehicleTrip.findMany({ where: { driverEmployeeId: employee.employeeId, archivedAt: null, status: { in: [...scheduledStatuses] } }, include: { vehicle: true }, orderBy: { startedAt: "desc" } });
-        // Trips opened before personal links existed get one the first time they are found.
-        for (const trip of trips) if (!trip.resumeToken) {
-            const resumeToken = newTripToken();
-            await prisma.vehicleTrip.updateMany({ where: { id: trip.id, resumeToken: null }, data: { resumeToken } });
-            trip.resumeToken = (await prisma.vehicleTrip.findUnique({ where: { id: trip.id }, select: { resumeToken: true } }))?.resumeToken ?? resumeToken;
-        }
         res.set("Cache-Control", "no-store").json(trips);
     }
     catch (e) {
         next(e);
     } });
-    // Personal trip link: reopens the driver's open trip without rescanning or retyping.
-    router.get("/vehicle-trips/resume/:token", async (req, res, next) => {
-        try {
-            res.set("Cache-Control", "no-store");
-            const token = String(req.params.token);
-            if (!tripTokenPattern.test(token)) throw new AttendanceError(404, "This trip link is not valid. Scan the HR car QR and enter your employee ID.");
-            const trip = await prisma.vehicleTrip.findUnique({ where: { resumeToken: token }, include: { vehicle: true } });
-            if (!trip) throw new AttendanceError(404, "This trip link is not valid. Scan the HR car QR and enter your employee ID.");
-            if (trip.archivedAt || !(scheduledStatuses as readonly string[]).includes(trip.status))
-                throw new AttendanceError(410, trip.status === "COMPLETED" ? "This trip is already finished. Thank you." : trip.status === "NO_SHOW" ? "This booking was released because it was not checked in within 30 minutes of its start." : "This trip is no longer open.");
-            res.json({ trip, driver: { employeeId: trip.driverEmployeeId, name: trip.driverName } });
-        }
-        catch (e) {
-            next(e);
-        }
-    });
     router.post("/vehicle-trips/reserve", async (req, res, next) => {
         try {
             const input = reservationSchema.parse(req.body);
@@ -128,50 +111,12 @@ export function createFleetWorkflowRouter({ guest = false } = {}) {
             next(e);
         }
     });
-    // "I've arrived": marks arrival for the board, with a location only if the driver consented for this trip.
-    router.post("/vehicle-trips/:id/arrive", async (req, res, next) => {
-        try {
-            const employee = await verifyDriver(identity.parse(req.body));
-            const { location } = locationFields.parse(req.body);
-            const id = String(req.params.id);
-            const trip = await prisma.$transaction(async tx => {
-                await tx.$queryRaw`SELECT id FROM "VehicleTrip" WHERE id = ${id} FOR UPDATE`;
-                const current = await tx.vehicleTrip.findUnique({ where: { id } });
-                if (!current) throw new AttendanceError(404, "Trip not found.");
-                if (current.driverEmployeeId !== employee.employeeId) throw new AttendanceError(403, "This trip belongs to another employee.");
-                if (current.archivedAt || current.status !== "IN_PROGRESS") throw new AttendanceError(409, "Only a trip in progress can be marked as arrived.");
-                if (current.locationConsent) await recordPing(tx, id, "ARRIVE", location);
-                return tx.vehicleTrip.update({ where: { id }, data: { arrivedAt: current.arrivedAt ?? new Date() }, include: { vehicle: true } });
-            });
-            res.json(trip);
-        }
-        catch (e) {
-            next(e);
-        }
-    });
-    // Return keyed in by the driver (public page); HR closes trips through PUT /api/vehicle-trips/:id/complete.
+    // Trip ended by the driver (public page); HR closes trips through PUT /api/vehicle-trips/:id/complete.
     router.post("/vehicle-trips/:id/return", async (req, res, next) => {
         try {
             const employee = await verifyDriver(identity.parse(req.body));
+            if (photoMissing((req.body as { odometerPhotoAfter?: unknown })?.odometerPhotoAfter)) throw new AttendanceError(400, "Take a photo of the odometer to end the trip.");
             res.json(await completeVehicleTrip(String(req.params.id), req.body, employee.employeeId));
-        }
-        catch (e) {
-            next(e);
-        }
-    });
-    // In-car QR: what this car is doing now, without exposing trip details beyond the driver's name.
-    router.get("/cars/:id", async (req, res, next) => {
-        try {
-            const car = await prisma.vehicle.findFirst({ where: { id: String(req.params.id), archivedAt: null }, select: { id: true, plate: true, model: true, photo: true, mileage: true, status: true, serviceAt: true, serviceDueDate: true } });
-            if (!car) throw new AttendanceError(404, "This car QR is not recognised. Please contact HR.");
-            const trips = await prisma.vehicleTrip.findMany({ where: { vehicleId: car.id, archivedAt: null, status: { in: [...scheduledStatuses] } }, select: { id: true, status: true, driverName: true, bookedFrom: true, startedAt: true, expectedReturnAt: true }, orderBy: { startedAt: "asc" } });
-            const current = trips.find(trip => trip.status !== "BOOKED");
-            const next = trips.filter(trip => trip.status === "BOOKED").sort((a, b) => (a.bookedFrom ?? a.startedAt).getTime() - (b.bookedFrom ?? b.startedAt).getTime())[0];
-            const { serviceAt, serviceDueDate, ...shown } = car;
-            const serviceDue = car.status === "SERVICE_DUE" || car.mileage >= serviceAt || (!!serviceDueDate && serviceDueDate <= new Date());
-            res.set("Cache-Control", "no-store").json({ ...shown, serviceDue,
-                current: current ? { tripId: current.id, status: current.status, driverName: current.driverName, until: current.expectedReturnAt } : null,
-                next: next ? { driverName: next.driverName, from: next.bookedFrom ?? next.startedAt, until: next.expectedReturnAt } : null });
         }
         catch (e) {
             next(e);
@@ -192,15 +137,6 @@ export function createFleetWorkflowRouter({ guest = false } = {}) {
             catch (e) { next(e); }
         });
     }
-    router.post("/vehicle-trips/:id/check-in", async (req, res, next) => {
-        try {
-            const employee = await verifyDriver(identity.parse(req.body));
-            res.json(await prisma.$transaction(tx => checkInBooking(tx, String(req.params.id), employee.employeeId)));
-        }
-        catch (e) {
-            next(e);
-        }
-    });
     router.post("/vehicle-trips/:id/cancel-reservation", async (req, res, next) => { try {
         const employee = await verifyDriver(identity.parse(req.body));
         const cancelled = await prisma.$transaction(async (tx) => { const reference = await tx.vehicleTrip.findUniqueOrThrow({ where: { id: String(req.params.id) }, select: { vehicleId: true } }); await tx.$queryRaw`SELECT id FROM "Vehicle" WHERE id = ${reference.vehicleId} FOR UPDATE`; await tx.$queryRaw`SELECT id FROM "VehicleTrip" WHERE id = ${String(req.params.id)} FOR UPDATE`; const trip = await tx.vehicleTrip.findUniqueOrThrow({ where: { id: String(req.params.id) } }); if (trip.driverEmployeeId !== employee.employeeId)

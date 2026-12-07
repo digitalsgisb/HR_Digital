@@ -76,8 +76,8 @@ test("an advance booking holds the calendar, not the car, and blocks overlapping
   const { tx, car } = fakeTx();
   const booking = await createBooking(tx, ali, details, bookingWindow("2026-11-26T01:00:00Z", "2026-11-26T05:00:00Z", now), now);
   assert.equal(booking.status, "BOOKED");
-  assert.equal(car.status, "AVAILABLE", "the car stays free until check-in");
-  assert.match(booking.resumeToken ?? "", /^[A-Za-z0-9_-]{32}$/);
+  assert.equal(car.status, "AVAILABLE", "the car stays free until the trip starts");
+  assert.equal(booking.resumeToken, undefined, "no personal trip link");
   await assert.rejects(createBooking(tx, ali, details, bookingWindow("2026-11-27T01:00:00Z", "2026-11-27T02:00:00Z", now), now), (error: unknown) => status(error) === 409, "one booking per employee");
   await assert.rejects(createBooking(tx, siti, details, bookingWindow("2026-11-26T04:00:00Z", "2026-11-26T06:00:00Z", now), now), (error: unknown) => status(error) === 409, "overlap");
   const later = await createBooking(tx, siti, details, bookingWindow("2026-11-26T05:00:00Z", "2026-11-26T06:00:00Z", now), now);
@@ -94,7 +94,7 @@ test("booking now claims the car but cannot run into someone's later booking", a
   assert.equal(car.status, "IN_USE");
 });
 
-test("check-in opens 30 minutes before the start and needs the car back", async () => {
+test("a booking can start from 30 minutes before its time and needs the car back", async () => {
   const { tx, car, trips } = fakeTx();
   const booking = await createBooking(tx, ali, details, bookingWindow("2026-11-25T04:00:00Z", "2026-11-25T06:00:00Z", now), now);
   await assert.rejects(checkInBooking(tx, booking.id, "EMP1", at("2026-11-25T03:20:00Z")), (error: unknown) => status(error) === 409, "too early");
@@ -105,14 +105,14 @@ test("check-in opens 30 minutes before the start and needs the car back", async 
   car.mileage = 620;
   const checkedIn = await checkInBooking(tx, booking.id, "EMP1", at("2026-11-25T03:40:00Z"));
   assert.equal(checkedIn.status, "AWAITING_DEPARTURE");
-  assert.equal(checkedIn.odometerStart, 620, "uses the mileage at check-in");
+  assert.equal(checkedIn.odometerStart, 620, "uses the mileage when the trip starts");
   assert.equal(car.status, "IN_USE");
   const late = await createBooking(tx, siti, details, bookingWindow("2026-11-26T04:00:00Z", "2026-11-26T06:00:00Z", now), now);
   await assert.rejects(checkInBooking(tx, late.id, "EMP2", at("2026-11-26T04:31:00Z")), (error: unknown) => status(error) === 409, "after the no-show window");
 });
 
 test("no-shows are released 30 minutes after the start and the employee is emailed", async () => {
-  const trip: any = { id: "t1", status: "BOOKED", archivedAt: null, bookedFrom: at("2026-11-25T02:00:00Z"), resumeToken: "x".repeat(32), driverEmployeeId: "EMP1", driverName: "Ali", destination: "Office", expectedReturnAt: at("2026-11-25T04:00:00Z"), returnRemindersSent: 0, vehicle: { plate: "ABC 1", model: "Myvi" }, noticeDueAt: null, noticeKind: null, linkEmailDueAt: null, returnReminderDueAt: null };
+  const trip: any = { id: "t1", status: "BOOKED", archivedAt: null, bookedFrom: at("2026-11-25T02:00:00Z"), driverEmployeeId: "EMP1", driverName: "Ali", destination: "Office", expectedReturnAt: at("2026-11-25T04:00:00Z"), returnRemindersSent: 0, vehicle: { plate: "ABC 1", model: "Myvi" }, noticeDueAt: null, noticeKind: null, linkEmailDueAt: null, returnReminderDueAt: null };
   const db: any = {
     vehicleTrip: {
       updateMany: async ({ where, data }: any) => {

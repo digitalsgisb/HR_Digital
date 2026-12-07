@@ -2,10 +2,10 @@ import type { TripLocation } from "@hr-training/shared";
 
 /**
  * PLACEHOLDER — HR must replace this with the approved PDPA notice before rollout.
- * Shown next to the location consent tick on the departure form.
+ * Shown next to the location consent tick on the Start trip form.
  */
 export const LOCATION_CONSENT_TEXT =
-  "[Placeholder – HR to replace with the approved PDPA notice] Share my phone's location only when I tap Depart, I've arrived and Return on this trip. It is used to manage company cars and is kept with this trip record. I can untick this and still use the car.";
+  "[Placeholder – HR to replace with the approved PDPA notice] Share my phone's location only when I start and end this trip. It is used to manage company cars and is kept with this trip record. I can untick this and still use the car.";
 
 /** One location reading, or null if the phone refuses, is too slow or has no GPS. Never throws. */
 export function currentLocation(timeoutMs = 10000): Promise<TripLocation | null> {

@@ -4,13 +4,12 @@ import { CurrentUsageCards, RemoveVehicleUsage, isOpenVehicleUsage } from "./Veh
 import { CompleteTripForm, StartTripForm, VehicleFormPhoto } from "./TripForms";
 import { VehicleBookings } from "./VehicleBookings";
 import { FleetBoard } from "./FleetBoard";
-import { CarQrStickers } from "./CarQrStickers";
 import { DepartmentHods } from "./DepartmentHods";
 import { MaintenancePage } from "./MaintenancePanel";
 import { TrainingSummaries } from "./TrainingSummaries";
 import { ProductionRosterImport } from "./ProductionRosterImport";
 import { useOrganizationFilter } from "./OrganizationFilters";
-import { FormEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { FormEvent, Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { errorText, optimistic, pendingId, useHiddenIds, useSyncState } from "./optimistic";
 import type { LucideIcon } from "lucide-react";
 import {
@@ -864,7 +863,7 @@ function FleetTracker({
                   }}
                 />
               )}
-              {dialog === "complete" && dialogVehicle && activeTrip?.status === "AWAITING_DEPARTURE" && <div className="fleet-form"><h3>Awaiting departure</h3><p>{activeTrip.driverName} · {activeTrip.destination}</p><p>Key collection reference: {activeTrip.id.slice(-8).toUpperCase()}. The employee must scan the shared QR to confirm departure with an odometer photo.</p><a className="button button-primary" href="/fleet/" target="_blank" rel="noreferrer">Open fleet access</a></div>}
+              {dialog === "complete" && dialogVehicle && activeTrip?.status === "AWAITING_DEPARTURE" && <div className="fleet-form"><h3>Awaiting departure</h3><p>{activeTrip.driverName} · {activeTrip.destination}</p><p>Key collection reference: {activeTrip.id.slice(-8).toUpperCase()}. The employee must scan the shared QR and tap Start trip, with an odometer photo.</p><a className="button button-primary" href="/fleet/" target="_blank" rel="noreferrer">Open fleet access</a></div>}
               {dialog === "complete" && dialogVehicle && activeTrip?.status === "IN_PROGRESS" && (
                 <CompleteTripForm
                   vehicle={dialogVehicle}
@@ -1369,10 +1368,21 @@ function UsageHistory({ initialVehicleId }: { initialVehicleId: string | null })
         </div>
         <div className="history-entry-footer"><div className="history-evidence">{trip.odometerPhotoBefore && <a href={trip.odometerPhotoBefore} target="_blank" rel="noreferrer"><Gauge size={14} /> Before photo</a>}{trip.odometerPhotoAfter && <a href={trip.odometerPhotoAfter} target="_blank" rel="noreferrer"><Gauge size={14} /> After photo</a>}{!trip.odometerPhotoBefore && !trip.odometerPhotoAfter && <span>No odometer photos saved</span>}</div>{(trip.notesBefore || trip.notesAfter) && <div className="history-notes">{trip.notesBefore && <p><strong>Before:</strong> {trip.notesBefore}</p>}{trip.notesAfter && <p><strong>After:</strong> {trip.notesAfter}</p>}</div>}</div>
         <div className="history-usage-actions"><RemoveVehicleUsage trip={trip} disabled={preview} onRemoved={refreshHistory} onHide={hideTrip} /></div>
+        {!!trip.pings?.length && <TripMapDetails pings={trip.pings} />}
         <details className="history-inspection"><summary>Inspection checklist</summary><div><div><strong>Before departure</strong>{Object.entries(trip.checksBefore).map(([check, passed]) => <span key={check}>{check.replace(/([A-Z])/g, " $1")} · {passed ? "Yes" : "No"}</span>)}</div><div><strong>After return</strong>{trip.checksAfter ? Object.entries(trip.checksAfter).map(([check, passed]) => <span key={check}>{check.replace(/([A-Z])/g, " $1")} · {passed ? "Yes" : "No"}</span>) : <span>Pending return</span>}</div></div></details>
       </article>)}
     </section>
   </section>;
+}
+
+// Leaflet loads only when HR opens a trip's map.
+const TripMap = lazy(() => import("./TripMap"));
+function TripMapDetails({ pings }: { pings: NonNullable<VehicleTrip["pings"]> }) {
+  const [open, setOpen] = useState(false);
+  return <details className="history-inspection history-map" onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary>Where it started and ended</summary>
+    {open && <Suspense fallback={<p className="trip-map-loading">Loading map…</p>}><TripMap pings={pings} /></Suspense>}
+  </details>;
 }
 
 function VehicleForm({
@@ -1585,7 +1595,7 @@ function VehicleForm({
 
 
 function FleetQrPage() {
-  return <section className="page-stack fleet-qr-page"><div className="module-intro fleet-intro"><div><h2>One QR for all company cars</h2><p>Print this code at the key collection point. Employees scan it to choose a car, resume a trip or record a return.</p></div></div><section className="card fleet-qr-panel" aria-label="Shared fleet QR"><VehicleQr /></section><CarQrStickers /></section>;
+  return <section className="page-stack fleet-qr-page"><div className="module-intro fleet-intro"><div><h2>One QR for all company cars</h2><p>Print this code next to the key box. Employees scan it and enter their employee ID to book a car, start a trip or end it.</p></div></div><section className="card fleet-qr-panel" aria-label="Shared fleet QR"><VehicleQr /></section></section>;
 }
 
 function VehicleQr() {

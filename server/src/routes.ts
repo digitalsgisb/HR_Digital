@@ -1006,7 +1006,8 @@ export const createRouter = () => {
           ...(vehicleId ? { vehicleId } : {}),
           ...(status === "IN_PROGRESS" || status === "COMPLETED" ? { status } : {})
         },
-        include: { vehicle: true },
+        // Where the phone was when the trip started and ended, for the history map.
+        include: { vehicle: true, pings: { orderBy: { recordedAt: "asc" }, select: { kind: true, latitude: true, longitude: true, accuracy: true, recordedAt: true } } },
         orderBy: { startedAt: "desc" },
         take: 100
       });
