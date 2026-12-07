@@ -8,6 +8,10 @@ export type Department = {
   hodEmail?: string | null;
   hodEmployeeId?: string | null;
   hodEmployee?: Pick<Employee,"id"|"employeeId"|"name"|"email"|"status"> | null;
+  /** The department this one reports to. Employee lists carry the chain as nested `parent`s. */
+  parentId?: string | null;
+  parent?: Department | null;
+  _count?: { employees: number };
 };
 
 export type Employee = {

@@ -33,3 +33,34 @@ test("HR assigns one employee across departments, changes or clears assignments 
  assert.equal((await save("dept-a","no-email")).status,200);assert.equal(resolvedHod({department:withHod(departments[0])}),"");
  assert.equal((await save("dept-a",null)).status,200);assert.equal(departments[0].hodEmployeeId,null);assert.equal(resolvedHod({department:withHod(departments[0])}),"");assert.equal(departments[1].hodEmployeeId,"hod");
 });
+
+test("a HOD's own review goes up the reports-to line, skipping every department they lead",()=>{
+ const person=(id:string,name:string)=>({id,employeeId:id.toUpperCase(),name,email:`${id}@example.test`,status:"ACTIVE"});
+ const boss=person("boss","Top Boss"),ops=person("ops","Ops HOD"),farid=person("farid","Farid"),staff=person("staff","Line Staff");
+ const management={hodEmployeeId:boss.id,hodEmployee:boss,parent:null};
+ const operations={hodEmployeeId:ops.id,hodEmployee:ops,parent:management};
+ const maintenance={hodEmployeeId:farid.id,hodEmployee:farid,parent:operations};
+ const production={hodEmployeeId:farid.id,hodEmployee:farid,parent:maintenance};
+ assert.equal(resolvedHod({...staff,department:production}),"farid@example.test");
+ assert.equal(resolvedHod({...farid,department:production}),"ops@example.test");assert.equal(resolvedHodName({...farid,department:production}),"Ops HOD");
+ assert.equal(resolvedHod({...ops,department:operations}),"boss@example.test");
+ assert.equal(resolvedHod({...boss,department:management}),"","the top of the chain has nobody above, so HR sees the missing-HOD warning");
+ assert.equal(resolvedHod({...farid,hodEmail:"chosen@example.test",department:production}),"chosen@example.test","a profile override still wins");
+ assert.equal(resolvedHod({...farid,department:{hodEmail:"FARID@example.test",parent:{hodEmail:"legacy-up@example.test"}}}),"legacy-up@example.test","manual HOD contacts are matched by email");
+ const loop:any={hodEmployeeId:farid.id,hodEmployee:farid};loop.parent=loop;assert.equal(resolvedHod({...farid,department:loop}),"");
+});
+
+test("HR sets which department another reports to and cannot make a loop",async t=>{
+ const departments:any[]=[{id:"mgmt",name:"Management",parentId:null},{id:"ops",name:"Operations",parentId:"mgmt"},{id:"prod",name:"Production",parentId:null}];
+ const restore:Array<()=>void>=[];const replace=(target:any,key:string,fn:any)=>{const old=target[key];target[key]=fn;restore.push(()=>target[key]=old);};t.after(()=>restore.reverse().forEach(fn=>fn()));
+ replace(prisma.department,"findUnique",async({where}:any)=>departments.find(row=>row.id===where.id)||null);
+ replace(prisma.department,"update",async({where,data}:any)=>{const row=departments.find(row=>row.id===where.id);Object.assign(row,data);return {...row,hodEmployee:null,_count:{employees:0}};});
+ const server=createApp({ auth: false }).listen(0,"127.0.0.1");await new Promise<void>(r=>server.once("listening",r));t.after(()=>new Promise<void>(r=>server.close(()=>r())));
+ const address=server.address();assert.ok(address&&typeof address!=="string");
+ const save=(id:string,parentId:string|null)=>fetch(`http://127.0.0.1:${address.port}/api/departments/${id}/parent`,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({parentId})});
+ assert.equal((await save("prod","ops")).status,200);assert.equal(departments[2].parentId,"ops");
+ assert.equal((await save("mgmt","prod")).status,409,"Management → Production → Operations → Management is a loop");assert.equal(departments[0].parentId,null);
+ assert.equal((await save("ops","ops")).status,409);
+ assert.equal((await save("prod","missing")).status,404);assert.equal((await save("missing","ops")).status,404);
+ assert.equal((await save("prod",null)).status,200);assert.equal(departments[2].parentId,null);
+});

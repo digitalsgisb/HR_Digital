@@ -70,16 +70,28 @@ export function reviewDueDate(end: Date) {
   const last = new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth() + 1, 0)).getUTCDate();
   local.setUTCDate(Math.min(day, last)); return new Date(local.getTime() - 8 * 3600000);
 }
-type HodContact = { hodName?: string | null; hodEmail?: string | null; department?: { hodName?: string | null; hodEmail?: string | null; hodEmployeeId?: string | null; hodEmployee?: { name?: string | null; employeeId: string; email?: string | null; status: string } | null } | null };
+type HodPerson = { name?: string | null; employeeId: string; email?: string | null; status: string };
+type HodDepartment = { hodName?: string | null; hodEmail?: string | null; hodEmployeeId?: string | null; hodEmployee?: HodPerson | null; parent?: HodDepartment | null };
+type HodContact = { id?: string; email?: string | null; hodName?: string | null; hodEmail?: string | null; department?: HodDepartment | null };
+/** Whose HOD reviews this person: their department's, or, when they lead that department themself, the next one up its "reports to" line. */
+export function reviewingDepartment(person: HodContact) {
+  const ownEmail = person.email?.trim().toLowerCase(), seen = new Set<HodDepartment>();
+  for (let department = person.department; department && !seen.has(department); department = department.parent) {
+    seen.add(department);
+    const leadsIt = department.hodEmployeeId ? !!person.id && department.hodEmployeeId === person.id : !!ownEmail && department.hodEmail?.trim().toLowerCase() === ownEmail;
+    if (!leadsIt) return department;
+  }
+  return null;
+}
 export function resolvedHod(person: HodContact) {
   if (person.hodEmail?.trim()) return person.hodEmail.trim();
-  const department = person.department;
+  const department = reviewingDepartment(person);
   if (department?.hodEmployeeId) return department.hodEmployee?.status === "ACTIVE" ? department.hodEmployee.email?.trim() || "" : "";
   return department?.hodEmail?.trim() || "";
 }
 export function resolvedHodName(person: HodContact) {
   if (person.hodEmail?.trim()) return person.hodName?.trim() || person.hodEmail.trim();
-  const department=person.department;
+  const department = reviewingDepartment(person);
   if(department?.hodEmployeeId) return department.hodEmployee?.status === "ACTIVE" ? department.hodEmployee.name || department.hodEmployee.employeeId : "";
   return department?.hodName || department?.hodEmail || "";
 }

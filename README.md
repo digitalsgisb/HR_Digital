@@ -555,3 +555,10 @@ The public form pages share a lightweight stylesheet and branded shell, without 
 - The worker sweeps for outstanding evaluations every minute, so backdated training, participants added after the event and changed end dates are all covered. Changing only the end date of a training that has already sent invitations is now allowed; unsent evaluation emails move to the new end time.
 - Reminders go out three days after the previous send at 09:00 Malaysia time, moving to Monday when they fall on a weekend (public holidays are not considered), until the participant submits. From the 5th reminder the HOD and immediate superior are copied. The three-month superior review follows the same timing and escalation.
 - Deployment: no schema change. On the first worker tick after deployment, every participant with an outstanding evaluation on any past, non-archived training is sent the evaluation request, so expect a one-off batch.
+
+### Org chart: who reviews a HOD's training
+
+- Email → Org chart & HODs shows departments as a tree. Each department can report to another department (Reports to); the dropdown leaves out the department itself and everything below it, and the API refuses a loop.
+- A participant's evaluation copy and three-month review go to their department's HOD as before. When the participant is that HOD themself, routing moves up the Reports to line to the first department they don't lead (for example, a person leading both Production and Maintenance goes past both). A HOD override on the employee profile still wins. At the top of the chart nobody is above, so HR sees the usual missing-HOD warning and can set an override. Car-booking approvals use the same rule.
+- The page shows, for the chosen department, who reviews its staff and who reviews its HOD. The employee profile shows the same for a HOD's own profile.
+- Deployment: Prisma db push adds the nullable Department.parentId column, its foreign key and an index. Every department starts at the top of the chart, so routing is unchanged until HR sets Reports to.

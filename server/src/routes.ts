@@ -429,7 +429,7 @@ export const createRouter = () => {
   router.get(
     "/departments",
     asyncHandler(async (_req, res) => {
-      const departments = await prisma.department.findMany({ include:{hodEmployee:{select:hodEmployeeSelect}},orderBy: { name: "asc" } });
+      const departments = await prisma.department.findMany({ include:{hodEmployee:{select:hodEmployeeSelect},_count:{select:{employees:true}}},orderBy: { name: "asc" } });
       res.json(departments);
     })
   );
@@ -443,7 +443,24 @@ export const createRouter = () => {
       if(!person) throw new HttpError(404,"The selected employee was not found.");
       if(person.status!=="ACTIVE") throw new HttpError(409,"Choose an active employee as the department HOD.");
     }
-    const row=await prisma.department.update({where:{id},data:{hodEmployeeId,hodName:null,hodEmail:null},include:{hodEmployee:{select:hodEmployeeSelect}}});
+    const row=await prisma.department.update({where:{id},data:{hodEmployeeId,hodName:null,hodEmail:null},include:{hodEmployee:{select:hodEmployeeSelect},_count:{select:{employees:true}}}});
+    res.json(row);
+  }));
+  router.put("/departments/:id/parent", asyncHandler(async (req, res) => {
+    const {parentId}=z.object({parentId:z.string().trim().min(1).nullable()}).parse(req.body);
+    const id=routeParam(req.params.id);
+    if(!await prisma.department.findUnique({where:{id}})) throw new HttpError(404,"Department not found.");
+    if(parentId){
+      // Walk up from the new parent: meeting this department again would make a loop.
+      let current:string|null=parentId;
+      for(let steps=0;current&&steps<100;steps++){
+        if(current===id) throw new HttpError(409,"A department can't report to itself or to a department below it.");
+        const row:{parentId:string|null}|null=await prisma.department.findUnique({where:{id:current},select:{parentId:true}});
+        if(!row) throw new HttpError(404,"The department it reports to was not found.");
+        current=row.parentId;
+      }
+    }
+    const row=await prisma.department.update({where:{id},data:{parentId},include:{hodEmployee:{select:hodEmployeeSelect},_count:{select:{employees:true}}}});
     res.json(row);
   }));
   router.get(

@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "rea
 import { CheckCircle2, CircleAlert, ClipboardCheck, Mail, UserRound } from "lucide-react";
 import type { EmployeeInput } from "./api";
 import type { Department, Employee } from "./types";
+import { activeHod, reviewingDepartment } from "./DepartmentHods";
 
 const NEW = "__new__";
 const statusOptions: Array<[Employee["status"], string]> = [["ACTIVE", "Active"], ["ON_LEAVE", "On leave"], ["INACTIVE", "Inactive"], ["RESIGNED", "Resigned"], ["TERMINATED", "Terminated"]];
@@ -109,9 +110,11 @@ export function EmployeeForm({ employee, draft, employees, departments, onSubmit
   }, [employees]);
 
   const department = allDepartments.get(text("department").trim().toLowerCase());
-  const departmentHod = department?.hodEmployee
-    ? { name: department.hodEmployee.name || department.hodEmployee.employeeId, email: department.hodEmployee.email }
-    : department?.hodName || department?.hodEmail ? { name: department.hodName || department.hodEmail || "", email: department.hodEmail } : null;
+  // A HOD is reviewed by the HOD of the department theirs reports to, same as the server.
+  const departmentById = new Map([...allDepartments.values()].map(row => [row.id, row]));
+  const reviewing = department ? reviewingDepartment({ id: employee?.id, email: form.email }, department, row => row.parent ?? (row.parentId ? departmentById.get(row.parentId) : null)) : null;
+  const leadsOwn = !!department && reviewing !== department;
+  const departmentHod = reviewing ? activeHod(reviewing) : null;
   const hod = hodOverride && (form.hodEmail || form.hodName) ? { name: form.hodName || departmentHod?.name || form.hodEmail || "", email: form.hodEmail || departmentHod?.email } : departmentHod;
   const superior = form.superiorEmail ? { name: form.superiorName || form.superiorEmail, email: form.superiorEmail } : null;
   const isNewDepartment = !!text("department").trim() && !department;
@@ -142,7 +145,7 @@ export function EmployeeForm({ employee, draft, employees, departments, onSubmit
       <legend>Where they work</legend>
       <div className="form-grid">
         <PickOrType label="Department" value={text("department")} onChange={set("department")} options={options.departments} required newLabel="Add a new department"
-          help={isNewDepartment ? <small className="field-help">A new department will be created when you save. Set its HOD in Department HODs.</small> : undefined} />
+          help={isNewDepartment ? <small className="field-help">A new department will be created when you save. Set its HOD in Org chart & HODs.</small> : undefined} />
         <PickOrType label="Role" value={text("role")} onChange={set("role")} options={options.roles} newLabel="Add a new role" />
         <PickOrType label="Company" value={text("company")} onChange={set("company")} options={options.companies} newLabel="Add a new company" />
         <PickOrType label="Base" value={text("base")} onChange={set("base")} options={options.bases} newLabel="Add a new base" />
@@ -157,7 +160,8 @@ export function EmployeeForm({ employee, draft, employees, departments, onSubmit
       <div className="form-grid">
         <div className="field span-2 employee-hod">
           <span>Head of department</span>
-          <p>{departmentHod ? <>Uses the {department?.name} HOD, <strong>{departmentHod.name}</strong>{departmentHod.email ? ` (${departmentHod.email})` : ", who has no email"}.</> : department ? <>{department.name} has no HOD yet. Set one in Department HODs, or add one for this person.</> : "Choose a department to see its HOD."}</p>
+          <p>{leadsOwn ? <>They lead {department?.name}, so {departmentHod ? <>their review goes to the {reviewing?.name} HOD, <strong>{departmentHod.name}</strong>{departmentHod.email ? ` (${departmentHod.email})` : ", who has no email"}.</> : reviewing ? <>their review goes to {reviewing.name}, which has no HOD yet.</> : <>nobody above them reviews their training. Set who {department?.name} reports to in Org chart & HODs, or add a HOD for this person.</>}</>
+            : departmentHod ? <>Uses the {department?.name} HOD, <strong>{departmentHod.name}</strong>{departmentHod.email ? ` (${departmentHod.email})` : ", who has no email"}.</> : department ? <>{department.name} has no HOD yet. Set one in Org chart & HODs, or add one for this person.</> : "Choose a department to see its HOD."}</p>
           <label className="employee-hod-toggle"><input type="checkbox" checked={hodOverride} onChange={event => setHodOverride(event.target.checked)} />Use a different HOD for this person</label>
         </div>
         {hodOverride && <PersonField label="HOD name" name={text("hodName")} email={text("hodEmail")} onName={set("hodName")} onEmail={set("hodEmail")} people={people} emailLabel="HOD email" />}

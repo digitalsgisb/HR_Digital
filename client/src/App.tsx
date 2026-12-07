@@ -17,7 +17,7 @@ import {
   CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, ClipboardCheck, Clock3, Download, FileSpreadsheet,
   FileText, Fuel, Gauge, GraduationCap, KeyRound, LayoutDashboard, LogOut, Library, LockKeyhole, MailCheck, MapPin, Menu,
   MessageSquareText, Pencil, Plus, QrCode, Route, Search, Send, ServerCog, Settings2, ShieldCheck, Trash2, Upload,
-  UserCog, UserRound, UsersRound, Wrench, X
+  Network, UserCog, UserRound, UsersRound, Wrench, X
 } from "lucide-react";
 import QRCode from "qrcode";
 import { createPortal } from "react-dom";
@@ -74,7 +74,7 @@ const viewMeta: Record<View, { title: string }> = {
   "fleet-board": { title: "Live board" },
   "fleet-qr": { title: "Fleet QR" },
   "fleet-maintenance": { title: "Maintenance history" },
-  "department-hods": { title: "Recipients & HODs" },
+  "department-hods": { title: "Org chart & HODs" },
   "fleet-status": { title: "Vehicle status" },
   "fleet-registry": { title: "Manage cars" },
   "usage-history": { title: "Trip history" },
@@ -98,7 +98,7 @@ const emailNav: Array<{id:View;label:string;icon:LucideIcon}> = [
   {id:"email-overview",label:"Overview",icon:LayoutDashboard},
   {id:"email-automation",label:"Email templates",icon:FileText},
   {id:"email-delivery",label:"Delivery status",icon:MailCheck},
-  {id:"department-hods",label:"Recipients & HODs",icon:UserCog},
+  {id:"department-hods",label:"Org chart & HODs",icon:Network},
   {id:"email-settings",label:"Connection settings",icon:Settings2},
 ];
 

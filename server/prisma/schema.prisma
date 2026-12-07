@@ -74,11 +74,16 @@ model Department {
   hodEmail  String?
   hodEmployeeId String?
   hodEmployee Employee? @relation("DepartmentHod", fields: [hodEmployeeId], references: [id], onDelete: SetNull)
+  /// The department this one reports to. A HOD's own training review goes to the HOD here.
+  parentId  String?
+  parent    Department?  @relation("DepartmentReportsTo", fields: [parentId], references: [id], onDelete: SetNull)
+  children  Department[] @relation("DepartmentReportsTo")
   employees Employee[]
   createdAt DateTime   @default(now())
   updatedAt DateTime   @updatedAt
 
   @@index([hodEmployeeId])
+  @@index([parentId])
 }
 
 model Employee {
