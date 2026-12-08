@@ -2008,3 +2008,6 @@ body.fleet-access-mode { min-height: 100svh; overflow: visible; }
 @media(max-width:900px){.org-layout{grid-template-columns:1fr}.org-panel{position:static}}
 @media(max-width:600px){.org-branch{margin-left:8px}.org-branch>li{padding-left:16px}.org-branch>li::after{width:11px}}
 @media(prefers-reduced-motion:reduce){.org-node{transition:none}}
+
+/* Odometer photo: camera or gallery, side by side when there is room. */
+.odometer-photo-sources { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }

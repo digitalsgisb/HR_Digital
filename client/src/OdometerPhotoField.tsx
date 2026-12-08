@@ -1,12 +1,14 @@
 import { useState, type ChangeEvent } from "react";
 import { apiBase } from "./api-base";
-import { Camera, CheckCircle2, CircleAlert } from "lucide-react";
+import { Camera, CheckCircle2, CircleAlert, Images } from "lucide-react";
 
 type Props = {
   minimumMileage: number;
   photo: string;
   onPhoto: (photo: string) => void;
   onMileage: (mileage: number) => void;
+  /** The driver page needs the photo; HR may skip it. */
+  required?: boolean;
 };
 
 const resizePhoto = async (file: File) => {
@@ -59,7 +61,7 @@ const chooseMileage = (candidates: number[], minimum: number) => {
   return plausible.sort((left, right) => Math.abs(left - minimum) - Math.abs(right - minimum))[0];
 };
 
-export function OdometerPhotoField({ minimumMileage, photo, onPhoto, onMileage }: Props) {
+export function OdometerPhotoField({ minimumMileage, photo, onPhoto, onMileage, required = false }: Props) {
   const [reading, setReading] = useState(false);
   const [progress, setProgress] = useState(0);
   const [result, setResult] = useState<string>("");
@@ -126,16 +128,25 @@ export function OdometerPhotoField({ minimumMileage, photo, onPhoto, onMileage }
     } finally { setReading(false); setProgress(1); }
   };
 
-  return <section className="odometer-photo" aria-label="Odometer photo, optional">
+  return <section className="odometer-photo" aria-label={required ? "Odometer photo" : "Odometer photo, optional"}>
     <div className="odometer-photo-heading">
-      <strong>ODO photo <span>optional</span></strong>
-      <small>A photo of the total ODO reading fills in the number for you and keeps a record. Skip it if the camera is not working.</small>
+      <strong>ODO photo <span>{required ? "required" : "optional"}</span></strong>
+      <small>{required
+        ? "Take a photo of the total ODO reading, or choose one you just took. It fills in the number for you and keeps a record."
+        : "A photo of the total ODO reading fills in the number for you and keeps a record. Skip it if the camera is not working."}</small>
     </div>
     {photo && <img className="odometer-photo-preview" src={photo} alt="Your odometer photo" />}
-    <label className="button button-secondary odometer-photo-button">
-      <Camera size={18} aria-hidden="true" /> {photo ? "Retake photo" : "Take ODO photo"}
-      <input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" onChange={readPhoto} disabled={reading} />
-    </label>
+    <div className="odometer-photo-sources">
+      <label className="button button-secondary odometer-photo-button">
+        <Camera size={18} aria-hidden="true" /> {photo ? "Retake photo" : "Take photo"}
+        <input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" onChange={readPhoto} disabled={reading} />
+      </label>
+      {/* No capture attribute: phones offer the photo gallery and files as well as the camera. */}
+      <label className="button button-secondary odometer-photo-button">
+        <Images size={18} aria-hidden="true" /> Choose from gallery
+        <input type="file" accept="image/jpeg,image/png,image/webp" onChange={readPhoto} disabled={reading} />
+      </label>
+    </div>
     {photo && !reading && <button type="button" className="odometer-photo-remove" onClick={() => { onPhoto(""); setResult(""); setError(""); }}>Remove photo</button>}
     {reading && <div className="ocr-progress" role="status"><span><i style={{ width: `${Math.max(6, progress * 100)}%` }} /></span><strong>Reading ODO… {Math.round(progress * 100)}%</strong></div>}
     {result && !reading && <div className="ocr-result" role="status"><CheckCircle2 size={16} aria-hidden="true" />{result}</div>}

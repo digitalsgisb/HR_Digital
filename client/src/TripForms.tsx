@@ -199,6 +199,7 @@ export function StartTripForm({
       </div>
       <OdometerPhotoField
         minimumMileage={vehicle.mileage}
+        required={requirePhoto}
         photo={odometerPhoto}
         onPhoto={setOdometerPhoto}
         onMileage={setOdometer}
@@ -469,6 +470,7 @@ export function CompleteTripForm({
       </div>
       <OdometerPhotoField
         minimumMileage={trip.odometerStart}
+        required={requirePhoto}
         photo={odometerPhoto}
         onPhoto={setOdometerPhoto}
         onMileage={setOdometer}
