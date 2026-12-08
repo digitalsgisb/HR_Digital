@@ -2,7 +2,7 @@ import { Router, type Request, type Response, type NextFunction } from "express"
 import { z } from "zod";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma.js";
-import { processTrainingEmails, trainingEmailReady } from "./training-email.js";
+import { processCalendarCancellations, processTrainingEmails, queueCalendarCancellations, reinstateCalendarInvite, trainingEmailReady } from "./training-email.js";
 import { attendedTraining, reminderProgress } from "./training-email-schedule.js";
 
 // Emails in the order a participant receives them.
@@ -96,11 +96,13 @@ export async function setParticipantRemoved(sessionId: string, employeeId: strin
       if (!["REQUIRED", "COMPLETED"].includes(record.status)) throw new HttpError(409, "This participant is already excluded from training emails.");
       await tx.trainingCompletion.update({ where: { id: record.id }, data: { status: "NOT_REQUIRED" } });
       const cancelled = await tx.trainingEmailJob.updateMany({ where: { sessionId, employeeId, status: { in: activeStatuses } }, data: { status: "CANCELLED", claimToken: null, lockedAt: null, lastError: REMOVED_BY_HR } });
+      await queueCalendarCancellations(tx, { id: sessionId, ...record.session }, new Date(), [employeeId]);
       return { removed: true, cancelled: cancelled.count };
     }
     if (record.status !== "NOT_REQUIRED") throw new HttpError(409, "This participant is not removed.");
     await tx.trainingCompletion.update({ where: { id: record.id }, data: { status: record.checkedInAt ? "COMPLETED" : "REQUIRED" } });
     const reopened = await tx.trainingEmailJob.updateMany({ where: { sessionId, employeeId, kind: { in: restorableKinds }, status: "CANCELLED", lastError: REMOVED_BY_HR }, data: { status: "PENDING", attempts: 0, lastError: null } });
+    await reinstateCalendarInvite(tx, { id: sessionId, ...record.session }, employeeId);
     return { removed: false, reopened: reopened.count };
   });
 }
@@ -156,6 +158,7 @@ export function createTrainingEmailTrackerRouter() {
   router.post("/training-email/trainings/:id/participants/:employeeId/:action", asyncHandler(async (req, res) => {
     const action = z.enum(["remove", "restore"]).parse(param(req.params.action));
     res.json(await setParticipantRemoved(param(req.params.id), param(req.params.employeeId), action === "remove"));
+    void processCalendarCancellations().then(() => processTrainingEmails()).catch(() => {});
   }));
 
   // Retries one failed email; the scheduled worker still applies every eligibility check.

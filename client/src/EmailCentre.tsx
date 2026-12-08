@@ -16,7 +16,7 @@ export function EmailOverview({onOpen}:{onOpen:(view:EmailPage)=>void}){
  <div className="email-centre-tools">{tools.map(tool=><button className="card" key={tool.view} onClick={()=>onOpen(tool.view)}><tool.icon size={24}/><div><strong>{tool.title}</strong><p>{tool.detail}</p></div><ArrowRight size={18}/></button>)}</div></section>;
 }
 type Delivery={id:string;kind:string;recipient:string;status:string;dueAt:string;sentAt:string|null;lastError:string|null;employee:{name:string|null;employeeId:string};session:{course:{name:string}}};
-const kinds:Record<string,string>={INVITATION:"Training invitation",REMINDER:"Attendance reminder",FOLLOW_UP:"Evaluation request",SUMMARY_REMINDER:"Evaluation reminder",HOD_SUMMARY:"Evaluation to HOD",SUPERIOR_REVIEW:"Three-month review",ABSENCE_NOTICE:"Absence notice"};
+const kinds:Record<string,string>={INVITATION:"Training invitation",CALENDAR_CANCEL:"Calendar cancellation",REMINDER:"Attendance reminder",FOLLOW_UP:"Evaluation request",SUMMARY_REMINDER:"Evaluation reminder",HOD_SUMMARY:"Evaluation to HOD",SUPERIOR_REVIEW:"Three-month review",ABSENCE_NOTICE:"Absence notice"};
 const statuses:Record<string,string>={PENDING:"Queued / recurring",SENDING:"Sending",SENT:"Sent to mail server",FAILED:"Failed",CANCELLED:"Cancelled"};
 export function EmailDelivery(){
  const [rows,setRows]=useState<Delivery[]>([]),[total,setTotal]=useState(0),[page,setPage]=useState(0),[filter,setFilter]=useState("all"),[query,setQuery]=useState(""),[search,setSearch]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState("");

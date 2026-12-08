@@ -26,7 +26,7 @@ test("early sessions, late creation, historical plans and invalid recipients", (
 // This fixture models persistent conditional updates. No production database or
 // SMTP connection is used by these worker tests.
 function fixture() {
-  const row = { id: "job-1", sessionId: "session-1", employeeId: "employee-1", status: "PENDING", claimToken: null as string | null, lockedAt: null as Date | null, attempts: 0, kind: "INVITATION", expiresAt: new Date("2099-02-01"), dueAt: new Date("2025-01-01"), sentAt: null as Date | null, lastError: null as string | null, employee: { email: "person@example.test", status: "ACTIVE", name: "Person", employeeId: "EMP-1" }, session: { archivedAt: null as Date | null, dateStart: new Date("2099-01-02T01:00Z"), dateEnd: new Date("2099-01-02T04:00Z"), course: { name: "Safety" }, venue: "Training room", trainerName: "Trainer", detailsToken:"details-token-for-test-123456", attendanceToken:"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", completions: [{ employeeId: "employee-1", status: "REQUIRED",checkedInAt:new Date("2099-01-02T01:00Z") as Date|null,summaryToken:"summary-token-for-test-123456",summarySubmittedAt:null as Date|null }] } };
+  const row = { id: "job-1", sessionId: "session-1", employeeId: "employee-1", status: "PENDING", claimToken: null as string | null, lockedAt: null as Date | null, attempts: 0, kind: "INVITATION", expiresAt: new Date("2099-02-01"), dueAt: new Date("2025-01-01"), sentAt: null as Date | null, lastError: null as string | null, employee: { email: "person@example.test", status: "ACTIVE", name: "Person", employeeId: "EMP-1" }, session: { id: "session-1", updatedAt: new Date("2098-12-01T00:00Z"), archivedAt: null as Date | null, dateStart: new Date("2099-01-02T01:00Z"), dateEnd: new Date("2099-01-02T04:00Z"), course: { name: "Safety" }, venue: "Training room", trainerName: "Trainer", detailsToken:"details-token-for-test-123456", attendanceToken:"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", completions: [{ employeeId: "employee-1", status: "REQUIRED",checkedInAt:new Date("2099-01-02T01:00Z") as Date|null,summaryToken:"summary-token-for-test-123456",summarySubmittedAt:null as Date|null }] } };
   const matches = (where: any) => (!where.id || where.id === row.id) && (typeof where.status === "string" ? row.status === where.status : !where.status?.in || where.status.in.includes(row.status)) && (!where.claimToken || where.claimToken === row.claimToken) && (!where.expiresAt?.lte || row.expiresAt <= where.expiresAt.lte) && (!where.attempts?.gte || row.attempts >= where.attempts.gte) && (!where.attempts?.lt || row.attempts < where.attempts.lt) && (!where.dueAt?.lte || row.dueAt <= where.dueAt.lte) && (!where.expiresAt?.gt || row.expiresAt > where.expiresAt.gt) && (!where.lockedAt || (!!row.lockedAt && row.lockedAt < where.lockedAt.lt)) && (!where.session || !row.session.archivedAt);
   const events: any[] = []; const upserts: any[] = [];
   const db = { trainingEmailTemplate:{findUnique:async()=>null}, trainingEmailEvent:{async create({data}:any){events.push(data);return data;}, async count({where}:any){return events.filter(event=>event.jobId===where.jobId&&event.outcome===where.outcome).length;}}, trainingEmailJob: {
@@ -46,7 +46,7 @@ test("worker keeps a history row for every send attempt, including recurring rem
     await processTrainingEmails(new Date(), sent.db, async () => ({ rejected: [] }));
     assert.equal(sent.events.length, 1);
     assert.deepEqual({ ...sent.events[0], messageId: undefined }, { jobId: "job-1", sessionId: "session-1", employeeId: "employee-1", kind: "INVITATION", recipient: "person@example.test", cc: [], outcome: "SENT", messageId: undefined, error: null });
-    assert.match(sent.events[0].messageId, /^<training-job-1@hr-digital\.local>$/);
+    assert.match(sent.events[0].messageId, /^<training-job-1-\d+@hr-digital\.local>$/);
 
     const failed = fixture();
     await processTrainingEmails(new Date(), failed.db, async () => { throw new Error("Connection refused"); });
@@ -88,6 +88,12 @@ test("worker claims once across concurrent ticks and renders a real invitation",
     assert.doesNotMatch(messages[0].subject, /\[TEST\]/);
     assert.match(messages[0].html, /Training room/);
     assert.ok(messages[0].attachments[0].content.length > 0);
+    // Outlook meeting request: Accept/Decline buttons and a calendar entry for the participant.
+    assert.equal(messages[0].icalEvent.method, "REQUEST");
+    assert.match(messages[0].icalEvent.content, /UID:training-session-1-employee-1@hr-digital\.local/);
+    assert.match(messages[0].icalEvent.content, /DTSTART:20990102T010000Z\r\nDTEND:20990102T040000Z/);
+    assert.match(messages[0].icalEvent.content.replace(/\r\n /g, ""), /ATTENDEE;[^\r]*RSVP=TRUE:mailto:person@example\.test/);
+    assert.match(messages[0].icalEvent.content, /LOCATION:Training room/);
     await processTrainingEmails(new Date(), db, send); assert.equal(messages.length, 1);
   } finally { Object.assign(env, old); }
 });

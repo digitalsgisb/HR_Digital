@@ -13,6 +13,7 @@ import { env } from "./env.js";
 import { createSmtpTransport, smtpAuthIssues } from "./smtp-auth.js";
 import { prisma } from "./prisma.js";
 import { emailLogo, emailLogoCid } from "./email-template.js";
+import { calendarMailPart } from "./training-calendar.js";
 import { ABSENCE_NOTICE_AFTER_DAYS, ABSENCE_NOTICE_LOOKBACK_DAYS, ESCALATE_FROM_REMINDER, attendedTraining, attendedWhere, eligibleTrainingEmailRecipient, nextReminderAt, trainingEmailSchedule } from "./training-email-schedule.js";
 
 export const trainingEmailEnabled = () => process.env.EMAIL_AUTOMATION_ENABLED !== "false";
@@ -85,7 +86,7 @@ export async function processTrainingEmails(now = new Date(), db = prisma, sendM
   await db.trainingEmailJob.updateMany({ where: { status: "SENDING", lockedAt: { lt: stale }, attempts: { gte: 5 } }, data: { status: "FAILED", claimToken: null, lockedAt: null, lastError: "Delivery was interrupted. Check the provider logs before retrying." } });
   await db.trainingEmailJob.updateMany({ where: { status: "SENDING", lockedAt: { lt: stale }, attempts: { lt: 5 } }, data: { status: "PENDING", claimToken: null, lockedAt: null } });
   await db.trainingEmailJob.updateMany({ where: { status: { in: ["PENDING", "FAILED"] }, expiresAt: { lte: now } }, data: { status: "CANCELLED", lastError: "The delivery window has passed." } });
-  const candidates = await db.trainingEmailJob.findMany({ where: { status: "PENDING", dueAt: { lte: now }, expiresAt: { gt: now }, attempts: { lt: 5 }, session: { archivedAt: null } }, orderBy: { dueAt: "asc" }, take: 50, select: { id: true } });
+  const candidates = await db.trainingEmailJob.findMany({ where: { kind: { not: CALENDAR_CANCEL }, status: "PENDING", dueAt: { lte: now }, expiresAt: { gt: now }, attempts: { lt: 5 }, session: { archivedAt: null } }, orderBy: { dueAt: "asc" }, take: 50, select: { id: true } });
   for (const candidate of candidates) {
     const claimToken = randomUUID();
     const claimed = await db.trainingEmailJob.updateMany({ where: { id: candidate.id, status: "PENDING", dueAt: { lte: now }, expiresAt: { gt: now }, attempts: { lt: 5 }, session: { archivedAt: null } }, data: { status: "SENDING", claimToken, lockedAt: new Date(), attempts: { increment: 1 } } });
@@ -147,9 +148,12 @@ export async function processTrainingEmails(now = new Date(), db = prisma, sendM
       const extraEmails=[...(escalate?[hodEmail,job.employee.superiorEmail??""]:[]),...extraPeople.flatMap(person=>person.email?[person.email]:[]),...(settings.ccSuperior?[job.employee.superiorEmail??""]:[]),...(settings.ccParticipant&&job.employee.email?[job.employee.email]:[])];
       if(settings.ccEmployeeIds.length&&!(await db.trainingEmailJob.count({where:{...owned,session:{archivedAt:null}}})))continue;
       const copies = trainingEmailCopies(settings,recipient,hodEmail,extraEmails);
-      const messageId = `<training-${job.id}${(job.kind==="SUMMARY_REMINDER"||reviewAction)?`-${job.sentAt?.getTime()||0}`:""}@hr-digital.local>`;
+      // An invitation is re-sent when HR changes the training, so it gets a new Message-ID per version.
+      const messageId = `<training-${job.id}${(job.kind==="SUMMARY_REMINDER"||reviewAction)?`-${job.sentAt?.getTime()||0}`:job.kind==="INVITATION"?`-${session.updatedAt.getTime()}`:""}@hr-digital.local>`;
+      // The invitation doubles as an Outlook meeting request for the participant.
+      const icalEvent = job.kind === "INVITATION" ? calendarMailPart({ sessionId: session.id, employeeId: job.employeeId, title: session.course.name, start: session.dateStart, end: session.dateEnd, venue: session.venue, trainer: session.trainerName, description: `Training details: ${actionUrl}`, organizer: env.smtpFrom, attendee: { email: recipient, name: details.name } }, "REQUEST", now) : undefined;
       Object.assign(attempt, { recipient, cc: copies.cc ? copies.cc.split(", ") : [], messageId });
-      const result = await sendMail({ from: env.smtpFrom, to: recipient, ...copies, replyTo:settings.replyTo||undefined, messageId, subject:content.subject, text:content.text, html:content.html, attachments: [...formPdf, ...files.map(file=>({filename:file.name,content:Buffer.from(file.data.split(",")[1],"base64"),contentType:file.data.slice(5,file.data.indexOf(";")),contentDisposition:"attachment" as const})),{ filename: "sugihara-logo.png", content: emailLogo, contentType: "image/png", cid: emailLogoCid, contentDisposition: "inline" }] });
+      const result = await sendMail({ from: env.smtpFrom, to: recipient, ...copies, replyTo:settings.replyTo||undefined, messageId, subject:content.subject, text:content.text, html:content.html, ...(icalEvent ? { icalEvent } : {}), attachments: [...formPdf, ...files.map(file=>({filename:file.name,content:Buffer.from(file.data.split(",")[1],"base64"),contentType:file.data.slice(5,file.data.indexOf(";")),contentDisposition:"attachment" as const})),{ filename: "sugihara-logo.png", content: emailLogo, contentType: "image/png", cid: emailLogoCid, contentDisposition: "inline" }] });
       if (result.rejected?.length) throw new Error("Recipient rejected");
       await recordTrainingEmailEvent(db, job, attempt, "SENT");
       await db.trainingEmailJob.updateMany({ where: owned, data: { status: recurring ? "PENDING" : "SENT", ...(recurring ? {dueAt:nextReminderAt(now),attempts:0} : {}), recipient, sentAt: new Date(), claimToken: null, lockedAt: null, lastError: null } });
@@ -175,10 +179,74 @@ async function recordTrainingEmailEvent(db: typeof prisma, job: { id: string; se
   }
 }
 
+export const CALENDAR_CANCEL = "CALENDAR_CANCEL";
+type Db = typeof prisma | Prisma.TransactionClient;
+
+// Takes the training out of the Outlook calendar of everyone who was sent the
+// invitation: the training was deleted, or `only` these people were removed from it.
+// Training that has already ended is left alone.
+export async function queueCalendarCancellations(db: Db, session: { id: string; dateStart: Date; dateEnd: Date | null }, now = new Date(), only?: string[]) {
+  const ends = session.dateEnd ?? session.dateStart;
+  if (ends <= now) return 0;
+  const invited = await db.trainingEmailEvent.findMany({ where: { sessionId: session.id, kind: "INVITATION", outcome: "SENT", ...(only ? { employeeId: { in: only } } : {}) }, select: { employeeId: true, recipient: true }, orderBy: { createdAt: "desc" } });
+  const people = [...new Map(invited.map(event => [event.employeeId, event.recipient])).entries()];
+  for (const [employeeId, recipient] of people) {
+    const job = { status: "PENDING", dueAt: now, expiresAt: ends, attempts: 0, sentAt: null, claimToken: null, lockedAt: null, lastError: null, recipient };
+    await db.trainingEmailJob.upsert({ where: { sessionId_employeeId_kind: { sessionId: session.id, employeeId, kind: CALENDAR_CANCEL } }, create: { sessionId: session.id, employeeId, kind: CALENDAR_CANCEL, recipient, dueAt: now, expiresAt: ends }, update: job });
+  }
+  return people.length;
+}
+
+// A participant put back on the training keeps (or gets back) the calendar entry:
+// a cancellation not yet sent is dropped, and one already sent is undone by
+// sending the invitation again.
+export async function reinstateCalendarInvite(db: Db, session: { id: string; dateStart: Date }, employeeId: string, now = new Date()) {
+  await db.trainingEmailJob.updateMany({ where: { sessionId: session.id, employeeId, kind: CALENDAR_CANCEL, status: { in: ["PENDING", "FAILED"] } }, data: { status: "CANCELLED", claimToken: null, lockedAt: null, lastError: "Participant was added back to the training." } });
+  if (session.dateStart <= now) return;
+  await db.trainingEmailJob.updateMany({ where: { sessionId: session.id, employeeId, kind: "INVITATION", status: "SENT" }, data: { status: "PENDING", dueAt: now, expiresAt: session.dateStart, attempts: 0, claimToken: null, lockedAt: null, lastError: null } });
+}
+
+// Training details changed (time, venue, title or trainer): everyone already invited
+// gets the invitation again, which updates the entry in their calendar.
+export async function refreshCalendarInvites(db: Db, session: { id: string; dateStart: Date }, now = new Date()) {
+  if (session.dateStart <= now) return 0;
+  const result = await db.trainingEmailJob.updateMany({ where: { sessionId: session.id, kind: "INVITATION", status: "SENT" }, data: { status: "PENDING", dueAt: now, expiresAt: session.dateStart, attempts: 0, claimToken: null, lockedAt: null, lastError: null } });
+  return result.count;
+}
+
+export async function processCalendarCancellations(now = new Date(), db = prisma, sendMail: (message: SendMailOptions) => Promise<{ rejected?: unknown[] }> = message => transport.sendMail(message)) {
+  if (!trainingEmailReady()) return;
+  await db.trainingEmailJob.updateMany({ where: { kind: CALENDAR_CANCEL, status: { in: ["PENDING", "FAILED"] }, expiresAt: { lte: now } }, data: { status: "CANCELLED", lastError: "The training has already ended." } });
+  const candidates = await db.trainingEmailJob.findMany({ where: { kind: CALENDAR_CANCEL, status: "PENDING", dueAt: { lte: now }, expiresAt: { gt: now }, attempts: { lt: 5 } }, orderBy: { dueAt: "asc" }, take: 50, select: { id: true } });
+  for (const candidate of candidates) {
+    const claimToken = randomUUID();
+    const claimed = await db.trainingEmailJob.updateMany({ where: { id: candidate.id, kind: CALENDAR_CANCEL, status: "PENDING", dueAt: { lte: now }, expiresAt: { gt: now }, attempts: { lt: 5 } }, data: { status: "SENDING", claimToken, lockedAt: new Date(), attempts: { increment: 1 } } });
+    if (!claimed.count) continue;
+    const job = await db.trainingEmailJob.findUniqueOrThrow({ where: { id: candidate.id }, include: { employee: true, session: { include: { course: true } } } });
+    const owned = { id: job.id, status: "SENDING", claimToken };
+    const attempt = { recipient: job.recipient, cc: [] as string[], messageId: `<training-${job.id}-${now.getTime()}@hr-digital.local>` };
+    try {
+      const session = job.session, name = job.employee.name || job.employee.employeeId;
+      const reason = session.archivedAt ? "This training has been cancelled." : "You are no longer listed for this training.";
+      const text = `Hello ${name},\n\n${reason} It has been removed from your calendar.\n\nTraining: ${session.course.name}\n\nContact Human Resources if you have any questions.`;
+      const escape = (value: string) => value.replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!);
+      const html = `<!doctype html><html><body style="font-family:Arial,sans-serif;color:#1f2937">${text.split("\n\n").map(part => `<p>${escape(part).replace(/\n/g, "<br>")}</p>`).join("")}</body></html>`;
+      const icalEvent = calendarMailPart({ sessionId: session.id, employeeId: job.employeeId, title: session.course.name, start: session.dateStart, end: session.dateEnd, venue: session.venue, organizer: env.smtpFrom, attendee: { email: job.recipient, name } }, "CANCEL", now);
+      const result = await sendMail({ from: env.smtpFrom, to: job.recipient, messageId: attempt.messageId, subject: `Cancelled: ${session.course.name}`.replace(/[\r\n]/g, " "), text, html, icalEvent });
+      if (result.rejected?.length) throw new Error("Recipient rejected");
+      await recordTrainingEmailEvent(db, job, attempt, "SENT");
+      await db.trainingEmailJob.updateMany({ where: owned, data: { status: "SENT", sentAt: new Date(), claimToken: null, lockedAt: null, lastError: null } });
+    } catch (error) {
+      await recordTrainingEmailEvent(db, job, attempt, "FAILED", error instanceof Error ? error.message : "SMTP delivery failed.");
+      await db.trainingEmailJob.updateMany({ where: owned, data: { status: job.attempts >= 5 ? "FAILED" : "PENDING", dueAt: new Date(Date.now() + Math.min(60, 2 ** job.attempts) * 60000), claimToken: null, lockedAt: null, lastError: "SMTP delivery failed. Check connection, sender permissions and provider limits." } });
+    }
+  }
+}
+
 export function startTrainingEmailWorker() {
   if (!env.databaseUrl || !trainingEmailEnabled()) return () => {};
   let busy = false;
-  const tick = async () => { if (busy) return; busy = true; try { await ensureEvaluationEmails(); await ensureAbsenceNotices(); await processTrainingEmails(); } catch { console.error("Training email queue could not be processed. Check database connectivity and schema."); } finally { busy = false; } };
+  const tick = async () => { if (busy) return; busy = true; try { await ensureEvaluationEmails(); await ensureAbsenceNotices(); await processTrainingEmails(); await processCalendarCancellations(); } catch { console.error("Training email queue could not be processed. Check database connectivity and schema."); } finally { busy = false; } };
   const timer = setInterval(() => { void tick(); }, 60000); timer.unref(); void tick();
   return () => clearInterval(timer);
 }

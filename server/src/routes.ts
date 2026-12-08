@@ -19,7 +19,7 @@ import { parseEmployeeEmails } from "./email-importer.js";
 import { randomBytes } from "node:crypto";
 import { enableAttendance, getAttendance, hrCheckIn, isInternalTraining, openEvaluationNow, undoHrCheckIn } from "./attendance.js";
 import { trainingPlanSchema } from "./training-plan.js";
-import { queueTrainingEmails, processTrainingEmails, trainingEmailReady, trainingEmailEnabled, ensureEvaluationEmails } from "./training-email.js";
+import { queueTrainingEmails, processTrainingEmails, trainingEmailReady, trainingEmailEnabled, ensureEvaluationEmails, queueCalendarCancellations, processCalendarCancellations } from "./training-email.js";
 import { emailTestService, emailTestInput } from "./email-test.js";
 import { emailTestTemplates } from "@hr-training/shared";
 import { summarizeCourseHours, summarizeDepartmentHours, type CompletionRecordForSummary } from "./dashboard-summary.js";
@@ -878,8 +878,11 @@ export const createRouter = () => {
         if (!found) throw new HttpError(404, "Training was not found.");
         await tx.trainingSession.update({ where: { id }, data: { archivedAt: found.archivedAt || new Date() } });
         await tx.trainingEmailJob.updateMany({ where: { sessionId: id, status: { in: ["PENDING", "SENDING", "FAILED"] } }, data: { status: "CANCELLED", claimToken: null, lockedAt: null, lastError: "Training was deleted by HR." } });
+        // Invited participants get an Outlook cancellation that removes it from their calendar.
+        if (!found.archivedAt) await queueCalendarCancellations(tx, found);
       });
       res.json({ deleted: true });
+      void processCalendarCancellations().catch(() => {});
     })
   );
 

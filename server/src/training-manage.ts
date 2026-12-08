@@ -2,7 +2,7 @@ import { Router, type Request, type Response, type NextFunction } from "express"
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { prisma } from "./prisma.js";
-import { processTrainingEmails, queueTrainingEmails } from "./training-email.js";
+import { processTrainingEmails, queueTrainingEmails, refreshCalendarInvites, reinstateCalendarInvite } from "./training-email.js";
 import { eligibleTrainingEmailRecipient, trainingEmailSchedule } from "./training-email-schedule.js";
 import { REMOVED_BY_HR, restorableKinds } from "./training-email-tracker.js";
 
@@ -36,8 +36,10 @@ export async function updateTrainingDetails(id: string, input: z.infer<typeof tr
     const sameCourse = existing.course.name === input.title && (existing.course.category ?? "") === input.category;
     const course = sameCourse ? existing.course : await tx.trainingCourse.findFirst({ where: { name: input.title, category: input.category, status: "ACTIVE" } })
       ?? await tx.trainingCourse.create({ data: { code: `TRN-${randomUUID().replaceAll("-", "").slice(0, 12).toUpperCase()}`, name: input.title, category: input.category } });
+    // Anything shown in the Outlook calendar entry changed: re-send the invitation so it updates.
+    const calendarChanged = endChanged || existing.venue !== input.venue || existing.trainerName !== input.trainerName || existing.course.name !== input.title;
     await tx.trainingSession.update({ where: { id }, data: { courseId: course.id, dateStart: start, dateEnd: end, trainerName: input.trainerName, venue: input.venue, capacity: input.capacity, deliveryMethod: input.deliveryMethod, notes: input.notes || null } });
-    const reinvited = startChanged ? await rescheduleInvitations(tx, id, start, now) : 0;
+    const reinvited = startChanged ? await rescheduleInvitations(tx, id, start, now) : calendarChanged ? await refreshCalendarInvites(tx, { id, dateStart: start }, now) : 0;
     // Evaluation emails not yet sent are re-created at the new end time by the worker.
     if (startChanged || endChanged) await tx.trainingEmailJob.updateMany({ where: { sessionId: id, kind: { in: ["FOLLOW_UP", "SUMMARY_REMINDER"] }, sentAt: null, status: { in: ["PENDING", "FAILED"] } }, data: { status: "CANCELLED", lastError: "Training date changed." } });
     return { saved: true, reinvited };
@@ -79,6 +81,7 @@ export async function addTrainingParticipants(id: string, employeeIds: string[],
     for (const record of restoring) {
       await tx.trainingCompletion.update({ where: { id: record.id }, data: { status: record.checkedInAt ? "COMPLETED" : "REQUIRED" } });
       await tx.trainingEmailJob.updateMany({ where: { sessionId: id, employeeId: record.employeeId, kind: { in: restorableKinds }, status: "CANCELLED", lastError: REMOVED_BY_HR }, data: { status: "PENDING", attempts: 0, lastError: null } });
+      await reinstateCalendarInvite(tx, session, record.employeeId, now);
     }
     const invited = notify && fresh.length ? (await queueTrainingEmails(tx, session, true, now, fresh)).recipients : 0;
     return { added: adding, invited: session.dateStart > now ? invited : 0 };
