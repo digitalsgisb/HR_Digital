@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, CalendarDays, Check, MapPin, RefreshCw, RotateCcw, Undo2, UserMinus } from "lucide-react";
+import { ArrowLeft, ArrowRight, CalendarDays, Check, MapPin, RefreshCw, RotateCcw, Send, Undo2, UserMinus } from "lucide-react";
 import { workflowRequest } from "./FleetAccess";
 import { apiPath } from "./api-base";
 import { errorText, optimistic } from "./optimistic";
@@ -104,6 +104,18 @@ function TrainingEmailDetail({ id, onBack, showNotice }: { id: string; onBack: (
     });
   };
   const [confirmRemove, setConfirmRemove] = useState<Participant | null>(null);
+  const [confirmResend, setConfirmResend] = useState(false);
+  // Sends the invitation and its Outlook calendar invite again: to everyone, or one person.
+  const resend = async (person?: Participant) => {
+    setError(""); setConfirmResend(false); setBusy(true);
+    try {
+      const result = await workflowRequest<{ queued: number; skipped: number }>(`/training-email/trainings/${encodeURIComponent(id)}/invitations/resend`, person ? { employeeId: person.employeeId } : {});
+      showNotice(person ? `Invitation re-sent to ${person.name}.` : `Invitation re-sent to ${result.queued} ${result.queued === 1 ? "person" : "people"}.${result.skipped ? ` ${result.skipped} without a valid email address were skipped.` : ""}`);
+      await load(true);
+    } catch (e) { setError(`The invitation was not re-sent. ${e instanceof Error ? e.message : "Please try again."}`); setBusy(false); }
+  };
+  const upcoming = data ? new Date(data.dateStart).getTime() > Date.now() : false;
+  const invitable = (person: Participant) => upcoming && !!person.email && person.employeeStatus === "ACTIVE" && ["REQUIRED", "COMPLETED"].includes(person.attendance);
   const replacePerson = (employeeId: string, change: (person: Participant) => Participant) => setData(current => current && {
     ...current, participants: current.participants.map(person => person.employeeId === employeeId ? change(person) : person),
   });
@@ -139,7 +151,7 @@ function TrainingEmailDetail({ id, onBack, showNotice }: { id: string; onBack: (
   const outstanding = (person: Participant) => ended && !person.summarySubmittedAt && person.employeeStatus === "ACTIVE" && ["REQUIRED", "COMPLETED"].includes(person.attendance) && attendedTraining(person);
   const people = data?.participants.filter(person => filter === "all" || filter === "failed" && Object.values(person.emails).some(cell => cell.state === "FAILED") || filter === "outstanding" && outstanding(person) || filter === "no-email" && !person.email) ?? [];
   return <section className="page-stack">
-    <div className="module-intro email-intro"><div><button className="tracker-back" onClick={onBack}><ArrowLeft size={15} />All training</button><h2>{data?.title ?? "Training tracker"}</h2>{data && <p>{day(data.dateStart)} · {data.venue || "Venue not recorded"} · {data.trainer || "Trainer not assigned"}</p>}</div><button className="button button-light" disabled={busy} onClick={() => void load()}><RefreshCw size={16} />Refresh</button></div>
+    <div className="module-intro email-intro"><div><button className="tracker-back" onClick={onBack}><ArrowLeft size={15} />All training</button><h2>{data?.title ?? "Training tracker"}</h2>{data && <p>{day(data.dateStart)} · {data.venue || "Venue not recorded"} · {data.trainer || "Trainer not assigned"}</p>}</div><div className="toolbar-actions">{upcoming && <button className="button button-secondary" disabled={busy || !data?.ready || !data.participants.some(invitable)} onClick={() => setConfirmResend(true)}><Send size={16} />Resend invitations</button>}<button className="button button-light" disabled={busy} onClick={() => void load()}><RefreshCw size={16} />Refresh</button></div></div>
     {error && <p role="alert" className="form-error">{error}</p>}
     {!data && busy && <p role="status">Loading training…</p>}
     {data && <>
@@ -164,7 +176,8 @@ function TrainingEmailDetail({ id, onBack, showNotice }: { id: string; onBack: (
                 <span className={`journey-now ${removed ? "removed" : current?.status ?? "complete"}`}>{removed ? "Removed by HR" : current ? current.now : "Journey complete"}</span>
                 {ended && (removed
                   ? <button className="participant-action" onClick={() => setRemoved(person, false)}><Undo2 size={13} />Restore participant</button>
-                  : ["REQUIRED", "COMPLETED"].includes(person.attendance) && <button className="participant-action remove" onClick={() => setConfirmRemove(person)}><UserMinus size={13} />Remove participant</button>)}</div>
+                  : ["REQUIRED", "COMPLETED"].includes(person.attendance) && <button className="participant-action remove" onClick={() => setConfirmRemove(person)}><UserMinus size={13} />Remove participant</button>)}
+                {invitable(person) && <button className="participant-action" disabled={busy || !data.ready} onClick={() => void resend(person)}><Send size={13} />Resend invitation</button>}</div>
               <ol className="journey-rail-grid journey-rail" style={{ ["--reached" as string]: lastReached(stops) }} aria-label={`Journey for ${person.name}`}>
                 {stops.map(stop => <li key={stop.key} className={`journey-stop ${stop.status}${stop.current ? " current" : ""}`} title={stop.error ?? undefined}>
                   <span className="journey-node" aria-hidden="true">{stop.status === "done" ? <Check size={12} strokeWidth={3} /> : stop.status === "failed" || stop.status === "late" ? "!" : null}</span>
@@ -185,6 +198,7 @@ function TrainingEmailDetail({ id, onBack, showNotice }: { id: string; onBack: (
         </div>
         {!people.length && <p className="tracker-empty">No participants match this filter.</p>}
         <div className="journey-legend"><span className="done"><i />Done</span><span className="current"><i />Up next</span><span className="waiting"><i />Scheduled</span><span className="late"><i />Failed or overdue</span><span className="skipped"><i />Not needed</span></div>
+        {confirmResend && <ResendInvitationsDialog count={data.participants.filter(invitable).length} onCancel={() => setConfirmResend(false)} onConfirm={() => void resend()} />}
         {confirmRemove && <RemoveParticipantDialog person={confirmRemove} onCancel={() => setConfirmRemove(null)} onConfirm={() => setRemoved(confirmRemove, true)} />}
         <p className="field-help tracker-empty">“Sent” means the mail server accepted the email; it does not confirm the email was opened. Evaluation reminders go out every three days at 9:00 am (weekends move to Monday) until the participant submits. From the 5th reminder the HOD and immediate superior are copied.</p>
       </section>
@@ -193,6 +207,17 @@ function TrainingEmailDetail({ id, onBack, showNotice }: { id: string; onBack: (
 }
 
 const stopsOnRemove = (cell: EmailCell) => ["SCHEDULED", "RECURRING", "SENDING", "FAILED"].includes(cell.state);
+
+/** Confirms re-sending the invitation to everyone on an upcoming training. */
+function ResendInvitationsDialog({ count, onCancel, onConfirm }: { count: number; onCancel: () => void; onConfirm: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => { dialog.current?.showModal(); }, []);
+  return <dialog ref={dialog} className="training-delete-dialog" aria-labelledby="resend-invitations-title" aria-describedby="resend-invitations-note" onCancel={onCancel} onClose={onCancel}>
+    <h2 id="resend-invitations-title">Resend the invitation to {count} {count === 1 ? "person" : "people"}?</h2>
+    <p id="resend-invitations-note">Everyone on this training with an email address gets the invitation again, with the Outlook calendar invite. People who already have it in their calendar keep one entry, updated to the current details.</p>
+    <div className="toolbar-actions"><button type="button" className="button button-secondary" onClick={() => dialog.current?.close()}>Cancel</button><button type="button" className="button button-primary" autoFocus onClick={onConfirm}><Send size={15} />Resend invitations</button></div>
+  </dialog>;
+}
 
 /** Confirms a removal and shows which of this person's emails it stops. */
 function RemoveParticipantDialog({ person, onCancel, onConfirm }: { person: Participant; onCancel: () => void; onConfirm: () => void }) {

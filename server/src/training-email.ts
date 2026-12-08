@@ -148,8 +148,8 @@ export async function processTrainingEmails(now = new Date(), db = prisma, sendM
       const extraEmails=[...(escalate?[hodEmail,job.employee.superiorEmail??""]:[]),...extraPeople.flatMap(person=>person.email?[person.email]:[]),...(settings.ccSuperior?[job.employee.superiorEmail??""]:[]),...(settings.ccParticipant&&job.employee.email?[job.employee.email]:[])];
       if(settings.ccEmployeeIds.length&&!(await db.trainingEmailJob.count({where:{...owned,session:{archivedAt:null}}})))continue;
       const copies = trainingEmailCopies(settings,recipient,hodEmail,extraEmails);
-      // An invitation is re-sent when HR changes the training, so it gets a new Message-ID per version.
-      const messageId = `<training-${job.id}${(job.kind==="SUMMARY_REMINDER"||reviewAction)?`-${job.sentAt?.getTime()||0}`:job.kind==="INVITATION"?`-${session.updatedAt.getTime()}`:""}@hr-digital.local>`;
+      // An invitation can be re-sent (training changed, or HR resends it), so each queued send gets its own Message-ID.
+      const messageId = `<training-${job.id}${(job.kind==="SUMMARY_REMINDER"||reviewAction)?`-${job.sentAt?.getTime()||0}`:job.kind==="INVITATION"?`-${job.dueAt.getTime()}`:""}@hr-digital.local>`;
       // The invitation doubles as an Outlook meeting request for the participant.
       const icalEvent = job.kind === "INVITATION" ? calendarMailPart({ sessionId: session.id, employeeId: job.employeeId, title: session.course.name, start: session.dateStart, end: session.dateEnd, venue: session.venue, trainer: session.trainerName, description: `Training details: ${actionUrl}`, organizer: env.smtpFrom, attendee: { email: recipient, name: details.name } }, "REQUEST", now) : undefined;
       Object.assign(attempt, { recipient, cc: copies.cc ? copies.cc.split(", ") : [], messageId });

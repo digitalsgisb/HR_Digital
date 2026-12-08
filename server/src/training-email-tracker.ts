@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma.js";
 import { processCalendarCancellations, processTrainingEmails, queueCalendarCancellations, reinstateCalendarInvite, trainingEmailReady } from "./training-email.js";
-import { attendedTraining, reminderProgress } from "./training-email-schedule.js";
+import { attendedTraining, eligibleTrainingEmailRecipient, reminderProgress } from "./training-email-schedule.js";
 
 // Emails in the order a participant receives them.
 export const trackerKinds = ["INVITATION", "REMINDER", "FOLLOW_UP", "SUMMARY_REMINDER", "HOD_SUMMARY", "SUPERIOR_REVIEW", "ABSENCE_NOTICE"] as const;
@@ -107,6 +107,27 @@ export async function setParticipantRemoved(sessionId: string, employeeId: strin
   });
 }
 
+// HR sends the invitation (with its Outlook calendar invite) again, to everyone on an
+// upcoming training or to one person. People never invited before get it too.
+export async function resendTrainingInvitations(sessionId: string, employeeId?: string, now = new Date(), db = prisma) {
+  return db.$transaction(async tx => {
+    const session = await tx.trainingSession.findFirst({ where: { id: sessionId, archivedAt: null }, select: { id: true, dateStart: true } });
+    if (!session) throw new HttpError(404, "Training was not found.");
+    if (session.dateStart <= now) throw new HttpError(409, "Invitations can only be re-sent before the training starts.");
+    const records = await tx.trainingCompletion.findMany({ where: { sessionId, ...(employeeId ? { employeeId } : {}) }, include: { employee: true } });
+    const people = records.filter(record => eligibleTrainingEmailRecipient(record.employee, record.status));
+    if (employeeId && !people.length) throw new HttpError(409, records.length ? "This person has no valid email address or is not on this training." : "Participant was not found in this training.");
+    for (const record of people) {
+      const recipient = record.employee.email!.trim().toLowerCase();
+      const job = { status: "PENDING", dueAt: now, expiresAt: session.dateStart, attempts: 0, sentAt: null, claimToken: null, lockedAt: null, lastError: null, recipient };
+      // A send already in progress is left to finish.
+      await tx.trainingEmailJob.updateMany({ where: { sessionId, employeeId: record.employeeId, kind: "INVITATION", status: { not: "SENDING" } }, data: job });
+      await tx.trainingEmailJob.createMany({ data: [{ sessionId, employeeId: record.employeeId, kind: "INVITATION", recipient, dueAt: now, expiresAt: session.dateStart }], skipDuplicates: true });
+    }
+    return { queued: people.length, skipped: records.filter(record => ["REQUIRED", "COMPLETED"].includes(record.status)).length - people.length };
+  });
+}
+
 export function createTrainingEmailTrackerRouter() {
   const router = Router();
 
@@ -159,6 +180,13 @@ export function createTrainingEmailTrackerRouter() {
     const action = z.enum(["remove", "restore"]).parse(param(req.params.action));
     res.json(await setParticipantRemoved(param(req.params.id), param(req.params.employeeId), action === "remove"));
     void processCalendarCancellations().then(() => processTrainingEmails()).catch(() => {});
+  }));
+
+  router.post("/training-email/trainings/:id/invitations/resend", asyncHandler(async (req, res) => {
+    const { employeeId } = z.object({ employeeId: z.string().trim().min(1).optional() }).parse(req.body ?? {});
+    if (!trainingEmailReady()) throw new HttpError(503, "Configure SMTP and enable training emails before re-sending invitations.");
+    res.json(await resendTrainingInvitations(param(req.params.id), employeeId));
+    void processTrainingEmails().catch(() => {});
   }));
 
   // Retries one failed email; the scheduled worker still applies every eligibility check.

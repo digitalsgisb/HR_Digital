@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createApp } from "./app.js";
 import { prisma } from "./prisma.js";
-import { emailState, REMOVED_BY_HR, setParticipantRemoved, sortTrainings, summarizeTrainingEmails, trainingPhase } from "./training-email-tracker.js";
+import { emailState, REMOVED_BY_HR, resendTrainingInvitations, setParticipantRemoved, sortTrainings, summarizeTrainingEmails, trainingPhase } from "./training-email-tracker.js";
 
 const now = new Date("2026-11-17T04:00Z");
 const at = (iso: string) => new Date(iso);
@@ -118,4 +118,34 @@ test("HR can remove a participant from a training to stop their emails, and rest
   const reopen = calls.find(call => call[0] === "jobs")[1];
   assert.equal(reopen.where.lastError, REMOVED_BY_HR); assert.deepEqual(reopen.where.kind, { in: ["INVITATION", "REMINDER", "HOD_SUMMARY", "SUPERIOR_REVIEW", "ABSENCE_NOTICE"] });
 
+});
+
+test("HR re-sends the invitation for upcoming training, to everyone or one person", async () => {
+  const session = { id: "s1", dateStart: at("2026-11-20T01:00Z") };
+  const records = [
+    { employeeId: "e1", status: "REQUIRED", employee: { status: "ACTIVE", email: " E1@Example.test " } },
+    { employeeId: "e2", status: "COMPLETED", employee: { status: "ACTIVE", email: "e2@example.test" } },
+    { employeeId: "e3", status: "REQUIRED", employee: { status: "ACTIVE", email: null } },
+    { employeeId: "e4", status: "NOT_REQUIRED", employee: { status: "ACTIVE", email: "e4@example.test" } }
+  ];
+  const updates: any[] = [], creates: any[] = [];
+  const tx: any = {
+    trainingSession: { findFirst: async () => session },
+    trainingCompletion: { findMany: async ({ where }: any) => records.filter(row => !where.employeeId || row.employeeId === where.employeeId) },
+    trainingEmailJob: { updateMany: async (args: any) => { updates.push(args); return { count: 1 }; }, createMany: async (args: any) => { creates.push(...args.data); return { count: 0 }; } }
+  };
+  const db = { $transaction: (fn: any) => fn(tx) } as any;
+
+  assert.deepEqual(await resendTrainingInvitations("s1", undefined, now, db), { queued: 2, skipped: 1 });
+  assert.deepEqual(updates.map(u => u.where.employeeId), ["e1", "e2"]);
+  assert.deepEqual(updates[0].where, { sessionId: "s1", employeeId: "e1", kind: "INVITATION", status: { not: "SENDING" } });
+  assert.equal(updates[0].data.status, "PENDING"); assert.equal(updates[0].data.dueAt, now); assert.equal(updates[0].data.expiresAt, session.dateStart);
+  assert.equal(updates[0].data.recipient, "e1@example.test"); assert.equal(updates[0].data.sentAt, null);
+  assert.equal(creates.length, 2, "people never invited get one too");
+
+  updates.length = 0;
+  assert.deepEqual(await resendTrainingInvitations("s1", "e2", now, db), { queued: 1, skipped: 0 });
+  assert.deepEqual(updates.map(u => u.where.employeeId), ["e2"]);
+  await assert.rejects(resendTrainingInvitations("s1", "e3", now, db), /no valid email address/);
+  await assert.rejects(resendTrainingInvitations("s1", undefined, at("2026-11-20T01:00Z"), db), /before the training starts/);
 });
