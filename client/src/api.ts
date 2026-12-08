@@ -76,10 +76,10 @@ export const api = {
   trainingEmailStatus: () => request<{ enabled: boolean; ready: boolean; counts: Record<string, number>; failures: Array<{id: string; recipient: string; lastError: string | null; session: {course: {name: string}}}> }>("/api/training-email/status"),
   retryTrainingEmails: () => request<{queued: number}>("/api/training-email/retry", {method: "POST"}),
   emailTestStatus: () => request<import("@hr-training/shared").EmailTestStatus>("/api/email-test/status"),
-  emailTestPreview: (id: string) => request<import("@hr-training/shared").EmailTestPreview>(`/api/email-test/preview/${id}`),
+  emailTestPreview: (id: string, calendar?: { start: string; end: string }) => request<import("@hr-training/shared").EmailTestPreview>(`/api/email-test/preview/${id}${calendar ? `?${new URLSearchParams(calendar)}` : ""}`),
   emailTestInbox: () => request<import("@hr-training/shared").EmailTestMessage[]>("/api/email-test/inbox"),
   emailTestVerify: () => request<{ message: string }>("/api/email-test/verify", { method: "POST" }),
-  emailTestSend: (templateId: string, recipient: string) => request<import("@hr-training/shared").EmailTestResult>("/api/email-test/send", { method: "POST", body: JSON.stringify({ templateId, recipient }) }),
+  emailTestSend: (templateId: string, recipient: string, calendar?: { start: string; end: string }) => request<import("@hr-training/shared").EmailTestResult>("/api/email-test/send", { method: "POST", body: JSON.stringify({ templateId, recipient, calendar }) }),
   async getDashboard(): Promise<DashboardSummary> {
     return request<DashboardSummary>("/api/dashboard/summary");
   },

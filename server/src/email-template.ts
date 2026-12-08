@@ -10,6 +10,7 @@ const templates: Record<EmailTestTemplate, { title: string; intro: string; actio
   "email-1": { title: "Your training is coming up", intro: "A quick reminder about your upcoming training. Please review the details below and arrive a few minutes before the session begins.", action: "View training details" },
   "email-2": { title: "Share your training notes", intro: "Thank you for attending your training. Please upload your notes and any useful materials so your team can refer to them later.", action: "Open training records" },
   "email-3": { title: "How has your training helped?", intro: "We would like to understand how you have applied what you learned. Please review your training record and share your feedback with HR.", action: "Review training record" },
+  "email-5": { title: "You are invited to training", intro: "This test invitation also adds the training to your calendar. In Outlook, use Accept, Tentative or Decline at the top of this email.", action: "View training details" },
   "email-4": { title: "A training action needs your attention", intro: "There is a training follow-up waiting for your attention. Please open HR Digital to review the outstanding action, or contact HR if you need help.", action: "Review outstanding action" }
 };
 

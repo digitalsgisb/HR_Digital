@@ -1,12 +1,30 @@
 import nodemailer from "nodemailer";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { emailTestTemplates, type EmailTestPreview, type EmailTestMessage, type EmailTestResult, type EmailTestStatus } from "@hr-training/shared";
 import { env } from "./env.js";
 import { createSmtpTransport, smtpAuthIssues, smtpCertificateExpiry, smtpUsesMicrosoftOAuth } from "./smtp-auth.js";
-import { developerTrainingDetails, emailLogo, emailLogoCid, previewEmailHtml, renderTrainingEmail } from "./email-template.js";
+import { developerTrainingDetails, emailLogo, emailLogoCid, previewEmailHtml, renderTrainingEmail, type TrainingEmailDetails } from "./email-template.js";
+import { calendarMailPart } from "./training-calendar.js";
 
-export const emailTestInput = z.object({ templateId: z.enum(emailTestTemplates), recipient: z.string().trim().email().max(254).transform(value => value.toLowerCase()) });
+// The calendar invitation test (email-5) can be given a date so it lands where the tester expects.
+export const calendarTestTime = z.object({ start: z.string().datetime(), end: z.string().datetime() }).refine(value => new Date(value.end) > new Date(value.start), "End time must be after start time.");
+export const emailTestInput = z.object({ templateId: z.enum(emailTestTemplates), recipient: z.string().trim().email().max(254).transform(value => value.toLowerCase()), calendar: calendarTestTime.optional() });
+type CalendarTestTime = z.infer<typeof calendarTestTime>;
+
+const MYT = 8 * 3600000;
+// Tomorrow 09:00–12:00 Malaysia time.
+export function defaultCalendarTestTime(now = new Date()): CalendarTestTime {
+  const local = new Date(now.getTime() + MYT);
+  const start = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate() + 1, 9) - MYT;
+  return { start: new Date(start).toISOString(), end: new Date(start + 3 * 3600000).toISOString() };
+}
+function calendarTestDetails(time: CalendarTestTime): TrainingEmailDetails {
+  const start = new Date(time.start), end = new Date(time.end), zone = { timeZone: "Asia/Kuala_Lumpur" };
+  const day = new Intl.DateTimeFormat("en-MY", { ...zone, day: "numeric", month: "long", year: "numeric" }), clock = new Intl.DateTimeFormat("en-MY", { ...zone, hour: "2-digit", minute: "2-digit", hour12: false });
+  const sameDay = day.format(start) === day.format(end);
+  return { ...developerTrainingDetails, date: sameDay ? day.format(start) : `${day.format(start)} to ${day.format(end)}`, time: `${clock.format(start)}–${clock.format(end)}${sameDay ? "" : " daily"}, Malaysia time` };
+}
 class EmailTestError extends Error { constructor(public status: number, message: string) { super(message); } }
 
 export function createEmailTestService(config = env, fetchImpl: typeof fetch = fetch) {
@@ -25,8 +43,10 @@ export function createEmailTestService(config = env, fetchImpl: typeof fetch = f
     return { mode, ready: issues.length === 0, from: config.smtpFrom, allowedRecipients: mode === "smtp" ? config.smtpTestRecipients : [], issues };
   };
   const assertReady = () => { const state = status(); if (!state.ready) throw new EmailTestError(503, state.issues.join(" ")); };
-  const preview = (templateId: EmailTestPreview["templateId"]): EmailTestPreview => {
-    const rendered = renderTrainingEmail(templateId, developerTrainingDetails, config.clientOrigin);
+  const render = (templateId: EmailTestPreview["templateId"], calendar?: CalendarTestTime) =>
+    renderTrainingEmail(templateId, templateId === "email-5" ? calendarTestDetails(calendar ?? defaultCalendarTestTime()) : developerTrainingDetails, config.clientOrigin);
+  const preview = (templateId: EmailTestPreview["templateId"], calendar?: CalendarTestTime): EmailTestPreview => {
+    const rendered = render(templateId, calendar);
     return { ...rendered, html: previewEmailHtml(rendered.html) };
   };
   return {
@@ -48,11 +68,14 @@ export function createEmailTestService(config = env, fetchImpl: typeof fetch = f
     async send(input: z.infer<typeof emailTestInput>, custom?: EmailTestPreview): Promise<EmailTestResult> {
       assertReady();
       if (mode === "smtp" && !config.smtpTestRecipients.includes(input.recipient)) throw new EmailTestError(400, "Choose an address listed in SMTP_TEST_RECIPIENTS on the server.");
-      const mail = custom ?? renderTrainingEmail(input.templateId, developerTrainingDetails, config.clientOrigin);
-      const content = custom ? {...custom,html:previewEmailHtml(custom.html)} : preview(input.templateId);
+      const mail = custom ?? render(input.templateId, input.calendar);
+      const content = custom ? {...custom,html:previewEmailHtml(custom.html)} : preview(input.templateId, input.calendar);
+      // A real Outlook meeting request. One calendar entry per test address, so sending again moves it.
+      const time = input.calendar ?? defaultCalendarTestTime();
+      const icalEvent = !custom && input.templateId === "email-5" ? calendarMailPart({ sessionId: "developer-test", employeeId: createHash("sha256").update(input.recipient).digest("hex").slice(0, 16), title: `[TEST] ${developerTrainingDetails.training}`, start: new Date(time.start), end: new Date(time.end), venue: developerTrainingDetails.venue, trainer: developerTrainingDetails.trainer, description: "Developer test invitation from HR Digital. No training records were changed.", organizer: config.smtpFrom, attendee: { email: input.recipient } }, "REQUEST") : undefined;
       let messageId: string;
       try {
-        const result = await transporter.sendMail({ from: config.smtpFrom, to: input.recipient, subject: content.subject, text: content.text, html: mail.html, attachments: [{ filename: "sugihara-logo.png", content: emailLogo, contentType: "image/png", cid: emailLogoCid, contentDisposition: "inline" }], disableFileAccess: true, disableUrlAccess: true });
+        const result = await transporter.sendMail({ from: config.smtpFrom, to: input.recipient, subject: content.subject, text: content.text, html: mail.html, ...(icalEvent ? { icalEvent } : {}), attachments: [{ filename: "sugihara-logo.png", content: emailLogo, contentType: "image/png", cid: emailLogoCid, contentDisposition: "inline" }], disableFileAccess: true, disableUrlAccess: true });
         if (mode === "smtp" && result.rejected?.length) throw new Error("Recipient rejected");
         messageId = result.messageId;
       } catch { throw new EmailTestError(502, "Test email was not accepted. Check the SMTP server configuration and recipient, then try again."); }

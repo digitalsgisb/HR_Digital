@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:net";
-import { createEmailTestService, emailTestInput } from "./email-test.js";
+import { createEmailTestService, defaultCalendarTestTime, emailTestInput } from "./email-test.js";
 import { env } from "./env.js";
 import { renderTrainingEmail, developerTrainingDetails, emailLogoCid } from "./email-template.js";
 
@@ -9,7 +9,7 @@ test("local test inbox renders all templates and captures without SMTP", async (
   const service = createEmailTestService({ ...env, emailTransport: "preview", smtpHost: "unreachable.invalid" });
   assert.equal(service.status().ready, true);
   await service.verify();
-  for (const templateId of ["email-1", "email-2", "email-3", "email-4"] as const) {
+  for (const templateId of ["email-1", "email-2", "email-3", "email-5", "email-4"] as const) {
     const content = service.preview(templateId);
     assert.match(content.subject, /^\[TEST\]/);
     assert.match(content.html, /Developer training/);
@@ -20,8 +20,19 @@ test("local test inbox renders all templates and captures without SMTP", async (
     assert.equal(result.status, "captured");
     assert.ok(result.messageId);
   }
-  assert.equal(service.inbox().length, 4);
+  assert.equal(service.inbox().length, 5);
   assert.equal(service.inbox()[0].templateId, "email-4");
+});
+
+test("calendar invitation test uses the chosen Malaysia time", async () => {
+  const service = createEmailTestService({ ...env, emailTransport: "preview", smtpHost: "unreachable.invalid" });
+  const calendar = { start: "2026-12-20T02:00:00.000Z", end: "2026-12-20T05:30:00.000Z" };
+  const content = service.preview("email-5", calendar);
+  assert.match(content.text, /Date: 20 December 2026/); assert.match(content.text, /Time: 10:00–13:30, Malaysia time/);
+  assert.equal(emailTestInput.safeParse({ templateId: "email-5", recipient: "a@example.test", calendar: { start: calendar.end, end: calendar.start } }).success, false);
+  assert.match(defaultCalendarTestTime(new Date("2026-12-08T20:00Z")).start, /^2026-12-10T01:00:00/, "tomorrow in Malaysia, 09:00");
+  assert.equal((await service.send({ templateId: "email-5", recipient: "dev@example.test", calendar })).status, "captured");
+  assert.match(service.inbox()[0].subject, /You are invited to training/);
 });
 
 test("branded template escapes dynamic details and embeds the logo using CID for mail", () => {
@@ -74,5 +85,11 @@ test("SMTP verifies and submits multipart mail to a local SMTP fixture", async (
     assert.match(captured, /Content-Type: image\/png/);
     assert.ok(captured.includes(`Content-ID: <${emailLogoCid}>`));
     assert.equal(service.inbox().length, 1);
+    // The calendar test carries an Outlook meeting request; other samples do not.
+    assert.doesNotMatch(captured, /text\/calendar/);
+    captured = "";
+    await service.send({ templateId: "email-5", recipient: "developer@example.test", calendar: { start: "2026-12-20T02:00:00.000Z", end: "2026-12-20T05:00:00.000Z" } });
+    assert.match(captured, /Content-Type: text\/calendar; charset=utf-8; method=REQUEST/);
+    assert.match(captured, /DTSTART:20261220T020000Z/);
   } finally { await new Promise<void>(resolve => server.close(() => resolve())); }
 });

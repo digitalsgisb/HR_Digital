@@ -1,5 +1,5 @@
 export const employeeStatuses = ["ACTIVE", "INACTIVE", "ON_LEAVE", "RESIGNED", "TERMINATED"] as const;
-export const emailTestTemplates = ["email-1", "email-2", "email-3", "email-4"] as const;
+export const emailTestTemplates = ["email-1", "email-2", "email-3", "email-4", "email-5"] as const;
 export type EmailTestTemplate = (typeof emailTestTemplates)[number];
 export type EmailTestPreview = { templateId: EmailTestTemplate; subject: string; html: string; text: string };
 export type EmailTestStatus = { mode: "preview" | "smtp"; ready: boolean; from: string; allowedRecipients: string[]; issues: string[] };

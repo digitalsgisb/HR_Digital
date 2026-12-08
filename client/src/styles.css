@@ -631,6 +631,10 @@ html[data-department-transition]::view-transition-new(root) { animation: none; m
 .developer-email .automation-list > p { padding: 0; font-size: var(--fs-md); line-height: 1.5; }
 .developer-email .preview-toolbar h3 { margin: 0; font-size: var(--fs-xl); }
 .email-test-controls > p { line-height: 1.5; overflow-wrap: anywhere; }
+.calendar-test-time { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin: 0 0 16px; padding: 16px; border: 1px solid #d8d5d2; border-radius: var(--r-md); }
+.calendar-test-time legend { padding: 0 6px; font-weight: 700; }
+.calendar-test-time label { min-width: 160px; }
+.calendar-test-time p { flex-basis: 100%; margin: 0; }
 
 .training-delete { color: #9d1d28; margin: 8px 0; }
 .training-delete-dialog { width: min(520px, calc(100% - 32px)); padding: 28px; border: 1px solid var(--line); border-radius: var(--r-xl); color: var(--text); box-shadow: 0 24px 100px #0004; }

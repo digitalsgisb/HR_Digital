@@ -20,7 +20,7 @@ import { randomBytes } from "node:crypto";
 import { enableAttendance, getAttendance, hrCheckIn, isInternalTraining, openEvaluationNow, undoHrCheckIn } from "./attendance.js";
 import { trainingPlanSchema } from "./training-plan.js";
 import { queueTrainingEmails, processTrainingEmails, trainingEmailReady, trainingEmailEnabled, ensureEvaluationEmails, queueCalendarCancellations, processCalendarCancellations } from "./training-email.js";
-import { emailTestService, emailTestInput } from "./email-test.js";
+import { emailTestService, emailTestInput, calendarTestTime } from "./email-test.js";
 import { emailTestTemplates } from "@hr-training/shared";
 import { summarizeCourseHours, summarizeDepartmentHours, type CompletionRecordForSummary } from "./dashboard-summary.js";
 
@@ -326,7 +326,7 @@ export const createRouter = () => {
   }));
   router.get("/email-test/status", (_req, res) => { res.json(emailTestService.status()); });
   router.get("/email-test/inbox", (_req, res) => { res.json(emailTestService.inbox()); });
-  router.get("/email-test/preview/:templateId", (req, res) => { res.json(emailTestService.preview(z.enum(emailTestTemplates).parse(req.params.templateId))); });
+  router.get("/email-test/preview/:templateId", (req, res) => { const calendar = req.query.start || req.query.end ? calendarTestTime.parse(req.query) : undefined; res.json(emailTestService.preview(z.enum(emailTestTemplates).parse(req.params.templateId), calendar)); });
   router.post("/email-test/verify", asyncHandler(async (_req, res) => { res.json(await emailTestService.verify()); }));
   router.post("/email-test/send", asyncHandler(async (req, res) => { res.json(await emailTestService.send(emailTestInput.parse(req.body))); }));
 

@@ -42,6 +42,7 @@ export const emailAutomations = [
   { id: "email-1", title: "Training day reminder", trigger: "08:00 on training day", audience: "Confirmed participants + manager", channel: "Email", status: "Draft", sent: 0 },
   { id: "email-2", title: "Notes upload request", trigger: "2 hours after session ends", audience: "Attendees marked present", channel: "Email", status: "Draft", sent: 0 },
   { id: "email-3", title: "Post-training effectiveness form", trigger: "3 months after completion", audience: "Employee + line manager", channel: "Email", status: "Draft", sent: 0 },
+  { id: "email-5", title: "Training invitation with calendar", trigger: "When HR invites people", audience: "Participants", channel: "Email + Outlook calendar", status: "Draft", sent: 0 },
   { id: "email-4", title: "Overdue action follow-up", trigger: "Every Monday at 09:00", audience: "Outstanding respondents", channel: "Email", status: "Draft", sent: 0 }
 ];
 
