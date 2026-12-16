@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, CalendarDays, Check, MapPin, RefreshCw, RotateCcw, Send, Undo2, UserMinus } from "lucide-react";
+import { ArrowLeft, ArrowRight, CalendarDays, Check, MapPin, RefreshCw, RotateCcw, Search, Send, Undo2, UserMinus } from "lucide-react";
 import { workflowRequest } from "./FleetAccess";
 import { apiPath } from "./api-base";
 import { errorText, optimistic } from "./optimistic";
@@ -26,6 +26,12 @@ export const trackerKinds: Array<[string, string]> = [["INVITATION", "Invitation
 /** Checked in, or marked attended by HR. Only they are asked to evaluate. */
 const attendedTraining = (person: Pick<Participant, "checkedInAt" | "attendance">) => !!person.checkedInAt || person.attendance === "COMPLETED";
 const kindLabel = Object.fromEntries(trackerKinds);
+/** Every word typed must appear in the person's name, staff ID, email or department, in any order. */
+const matchesQuery = (person: Participant, query: string) => {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const haystack = [person.name, person.staffId, person.email ?? "", person.department].join(" ").toLowerCase();
+  return words.every(word => haystack.includes(word));
+};
 const phaseLabel: Record<Phase, string> = { UPCOMING: "Upcoming", IN_PROGRESS: "In progress", FOLLOW_UP: "Follow-up" };
 
 const when = (value: string) => new Date(value).toLocaleString("en-MY", { timeZone: "Asia/Kuala_Lumpur", dateStyle: "medium", timeStyle: "short" });
@@ -81,6 +87,7 @@ function TrainingEmailDetail({ id, onBack, showNotice }: { id: string; onBack: (
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
   const [filter, setFilter] = useState<"all" | "failed" | "outstanding" | "no-email">("all");
+  const [query, setQuery] = useState("");
   const load = async (quiet = false) => {
     if (!quiet) setBusy(true); setError("");
     try { setData(await workflowRequest<TrainingDetail>(`/training-email/trainings/${encodeURIComponent(id)}`)); }
@@ -149,7 +156,7 @@ function TrainingEmailDetail({ id, onBack, showNotice }: { id: string; onBack: (
   };
   const ended = data ? new Date(data.dateEnd ?? data.dateStart).getTime() < Date.now() : false;
   const outstanding = (person: Participant) => ended && !person.summarySubmittedAt && person.employeeStatus === "ACTIVE" && ["REQUIRED", "COMPLETED"].includes(person.attendance) && attendedTraining(person);
-  const people = data?.participants.filter(person => filter === "all" || filter === "failed" && Object.values(person.emails).some(cell => cell.state === "FAILED") || filter === "outstanding" && outstanding(person) || filter === "no-email" && !person.email) ?? [];
+  const people = data?.participants.filter(person => filter === "all" || filter === "failed" && Object.values(person.emails).some(cell => cell.state === "FAILED") || filter === "outstanding" && outstanding(person) || filter === "no-email" && !person.email).filter(person => matchesQuery(person, query)) ?? [];
   return <section className="page-stack">
     <div className="module-intro email-intro"><div><button className="tracker-back" onClick={onBack}><ArrowLeft size={15} />All training</button><h2>{data?.title ?? "Training tracker"}</h2>{data && <p>{day(data.dateStart)} · {data.venue || "Venue not recorded"} · {data.trainer || "Trainer not assigned"}</p>}</div><div className="toolbar-actions">{upcoming && <button className="button button-secondary" disabled={busy || !data?.ready || !data.participants.some(invitable)} onClick={() => setConfirmResend(true)}><Send size={16} />Resend invitations</button>}<button className="button button-light" disabled={busy} onClick={() => void load()}><RefreshCw size={16} />Refresh</button></div></div>
     {error && <p role="alert" className="form-error">{error}</p>}
@@ -164,7 +171,7 @@ function TrainingEmailDetail({ id, onBack, showNotice }: { id: string; onBack: (
         <div className="card"><span>Evaluations</span><strong>{data.evaluations.submitted}/{data.evaluations.eligible}</strong><small>{data.evaluations.outstanding} outstanding</small></div>
       </div>
       <section className="card data-card journey-card">
-        <div className="section-header tracker-table-head"><div><h3>Participant journeys</h3><p className="journey-sub">Each line follows one person from invitation to the 3-month review. Anyone who doesn’t check in gets an absence notice a week after training instead of an evaluation.</p></div><label className="field">Show<select value={filter} onChange={e => setFilter(e.target.value as typeof filter)}><option value="all">Everyone</option><option value="failed">Failed emails</option><option value="outstanding">Evaluation outstanding</option><option value="no-email">No email address</option></select></label></div>
+        <div className="section-header tracker-table-head"><div><h3>Participant journeys</h3><p className="journey-sub">Each line follows one person from invitation to the 3-month review. Anyone who doesn’t check in gets an absence notice a week after training instead of an evaluation.</p></div><div className="tracker-filters"><label className="compact-search"><Search size={15} /><input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search name, staff ID or email" aria-label="Search participants" /></label><label className="field">Show<select value={filter} onChange={e => setFilter(e.target.value as typeof filter)}><option value="all">Everyone</option><option value="failed">Failed emails</option><option value="outstanding">Evaluation outstanding</option><option value="no-email">No email address</option></select></label></div></div>
         <div className="journey-list">
           {people.length > 0 && <div className="journey-row journey-phases" aria-hidden="true"><span /><div className="journey-rail-grid"><span style={{ gridColumn: "1 / 3" }}>Before training</span><span style={{ gridColumn: "3 / 4" }}>Training day</span><span style={{ gridColumn: "4 / 9" }}>After training</span></div><span /></div>}
           {people.map(person => {
@@ -196,7 +203,7 @@ function TrainingEmailDetail({ id, onBack, showNotice }: { id: string; onBack: (
             </div>}</Fragment>;
           })}
         </div>
-        {!people.length && <p className="tracker-empty">No participants match this filter.</p>}
+        {!people.length && <p className="tracker-empty">{query.trim() ? `No participants match “${query.trim()}”.` : "No participants match this filter."}</p>}
         <div className="journey-legend"><span className="done"><i />Done</span><span className="current"><i />Up next</span><span className="waiting"><i />Scheduled</span><span className="late"><i />Failed or overdue</span><span className="skipped"><i />Not needed</span></div>
         {confirmResend && <ResendInvitationsDialog count={data.participants.filter(invitable).length} onCancel={() => setConfirmResend(false)} onConfirm={() => void resend()} />}
         {confirmRemove && <RemoveParticipantDialog person={confirmRemove} onCancel={() => setConfirmRemove(null)} onConfirm={() => setRemoved(confirmRemove, true)} />}

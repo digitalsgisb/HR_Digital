@@ -2015,3 +2015,8 @@ body.fleet-access-mode { min-height: 100svh; overflow: visible; }
 
 /* Odometer photo: camera or gallery, side by side when there is room. */
 .odometer-photo-sources { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+
+/* Training tracker: name search beside the "Show" filter. */
+.tracker-filters{display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap}
+.tracker-filters .compact-search{flex:0 1 300px;min-width:220px;height:40px}
+@media (max-width:720px){.tracker-filters{width:100%}.tracker-filters .compact-search,.tracker-filters .field{flex:1 1 100%}}
