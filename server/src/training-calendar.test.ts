@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calendarSequence, mailboxAddress, trainingCalendarInvite } from "./training-calendar.js";
+import { calendarSequence, isSendingMailbox, mailboxAddress, trainingCalendarInvite } from "./training-calendar.js";
 import { env } from "./env.js";
 import { CALENDAR_CANCEL, processCalendarCancellations, queueCalendarCancellations, refreshCalendarInvites, reinstateCalendarInvite } from "./training-email.js";
 import { updateTrainingDetails } from "./training-manage.js";
@@ -106,4 +106,12 @@ test("changing the venue re-sends the invitation so the calendar entry updates",
   assert.equal(jobs[0].status, "SENT");
   assert.deepEqual(await updateTrainingDetails("s1", { ...input, venue: "Hall B" }, now, { $transaction: (fn: any) => fn(tx) } as any), { saved: true, reinvited: 1 });
   assert.equal(jobs[0].status, "PENDING");
+});
+
+test("the sending mailbox is recognised so it never gets a meeting request for its own meeting", () => {
+  assert.equal(isSendingMailbox(" HR@gcisb.com ", "HR Digital <hr@gcisb.com>"), true);
+  assert.equal(isSendingMailbox("hr@gcisb.com", "hr@gcisb.com"), true);
+  assert.equal(isSendingMailbox("login@gcisb.com", "HR Digital <hr@gcisb.com>", "Login@gcisb.com"), true, "the SMTP sign-in mailbox counts too");
+  assert.equal(isSendingMailbox("someone@gcisb.com", "HR Digital <hr@gcisb.com>", "hr@gcisb.com"), false);
+  assert.equal(isSendingMailbox("someone@gcisb.com", "HR Digital <hr@gcisb.com>", ""), false);
 });

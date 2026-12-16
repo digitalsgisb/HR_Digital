@@ -13,7 +13,7 @@ import { env } from "./env.js";
 import { createSmtpTransport, smtpAuthIssues } from "./smtp-auth.js";
 import { prisma } from "./prisma.js";
 import { emailLogo, emailLogoCid } from "./email-template.js";
-import { calendarMailPart } from "./training-calendar.js";
+import { calendarMailPart, isSendingMailbox } from "./training-calendar.js";
 import { ABSENCE_NOTICE_AFTER_DAYS, ABSENCE_NOTICE_LOOKBACK_DAYS, ESCALATE_FROM_REMINDER, attendedTraining, attendedWhere, eligibleTrainingEmailRecipient, nextReminderAt, trainingEmailSchedule } from "./training-email-schedule.js";
 
 export const trainingEmailEnabled = () => process.env.EMAIL_AUTOMATION_ENABLED !== "false";
@@ -177,7 +177,7 @@ export async function processTrainingEmails(now = new Date(), db = prisma, sendM
       // An invitation can be re-sent (training changed, or HR resends it), so each queued send gets its own Message-ID.
       const messageId = `<training-${job.id}${(job.kind==="SUMMARY_REMINDER"||reviewAction)?`-${job.sentAt?.getTime()||0}`:job.kind==="INVITATION"?`-${job.dueAt.getTime()}`:""}@hr-digital.local>`;
       // The invitation doubles as an Outlook meeting request for the participant.
-      const icalEvent = job.kind === "INVITATION" ? calendarMailPart({ sessionId: session.id, employeeId: job.employeeId, title: session.course.name, start: session.dateStart, end: session.dateEnd, venue: session.venue, trainer: session.trainerName, description: `Training details: ${actionUrl}`, organizer: env.smtpFrom, attendee: { email: recipient, name: details.name } }, "REQUEST", now) : undefined;
+      const icalEvent = job.kind === "INVITATION" && !isSendingMailbox(recipient, env.smtpFrom, env.smtpUser) ? calendarMailPart({ sessionId: session.id, employeeId: job.employeeId, title: session.course.name, start: session.dateStart, end: session.dateEnd, venue: session.venue, trainer: session.trainerName, description: `Training details: ${actionUrl}`, organizer: env.smtpFrom, attendee: { email: recipient, name: details.name } }, "REQUEST", now) : undefined;
       Object.assign(attempt, { recipient, cc: copies.cc ? copies.cc.split(", ") : [], messageId });
       const result = await sendMail({ from: env.smtpFrom, to: recipient, ...copies, replyTo:settings.replyTo||undefined, messageId, subject:content.subject, text:content.text, html:content.html, ...(icalEvent ? { icalEvent } : {}), attachments: [...formPdf, ...files.map(file=>({filename:file.name,content:Buffer.from(file.data.split(",")[1],"base64"),contentType:file.data.slice(5,file.data.indexOf(";")),contentDisposition:"attachment" as const})),{ filename: "sugihara-logo.png", content: emailLogo, contentType: "image/png", cid: emailLogoCid, contentDisposition: "inline" }] });
       if (result.rejected?.length) throw new Error("Recipient rejected");
@@ -257,8 +257,8 @@ export async function processCalendarCancellations(now = new Date(), db = prisma
       const text = `Hello ${name},\n\n${reason} It has been removed from your calendar.\n\nTraining: ${session.course.name}\n\nContact Human Resources if you have any questions.`;
       const escape = (value: string) => value.replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!);
       const html = `<!doctype html><html><body style="font-family:Arial,sans-serif;color:#1f2937">${text.split("\n\n").map(part => `<p>${escape(part).replace(/\n/g, "<br>")}</p>`).join("")}</body></html>`;
-      const icalEvent = calendarMailPart({ sessionId: session.id, employeeId: job.employeeId, title: session.course.name, start: session.dateStart, end: session.dateEnd, venue: session.venue, organizer: env.smtpFrom, attendee: { email: job.recipient, name } }, "CANCEL", now);
-      const result = await sendMail({ from: env.smtpFrom, to: job.recipient, messageId: attempt.messageId, subject: `Cancelled: ${session.course.name}`.replace(/[\r\n]/g, " "), text, html, icalEvent });
+      const icalEvent = isSendingMailbox(job.recipient, env.smtpFrom, env.smtpUser) ? undefined : calendarMailPart({ sessionId: session.id, employeeId: job.employeeId, title: session.course.name, start: session.dateStart, end: session.dateEnd, venue: session.venue, organizer: env.smtpFrom, attendee: { email: job.recipient, name } }, "CANCEL", now);
+      const result = await sendMail({ from: env.smtpFrom, to: job.recipient, messageId: attempt.messageId, subject: `Cancelled: ${session.course.name}`.replace(/[\r\n]/g, " "), text, html, ...(icalEvent ? { icalEvent } : {}) });
       if (result.rejected?.length) throw new Error("Recipient rejected");
       await recordTrainingEmailEvent(db, job, attempt, "SENT");
       await db.trainingEmailJob.updateMany({ where: owned, data: { status: "SENT", sentAt: new Date(), claimToken: null, lockedAt: null, lastError: null } });

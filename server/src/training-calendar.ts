@@ -25,6 +25,14 @@ const text = (value: string) => value.replace(/\\/g, "\\\\").replace(/;/g, "\\;"
 const param = (value: string) => `"${value.replace(/["\r\n\x00-\x1f\x7f]/g, "")}"`;
 // SMTP_FROM may be "HR Digital <hr@company.com>".
 export const mailboxAddress = (from: string) => (from.match(/<([^>]+)>/)?.[1] ?? from).trim();
+// Microsoft 365 turns a mail carrying a meeting request into a real meeting and never
+// invites the organizer to their own meeting. Sent to the sending mailbox itself, it is
+// left with no recipients and rejected (550 5.2.254), and repeats get the sender
+// throttled. That mailbox gets the email without the calendar part instead.
+export const isSendingMailbox = (recipient: string, from: string, smtpUser = "") => {
+  const address = recipient.trim().toLowerCase();
+  return [mailboxAddress(from), smtpUser.trim()].some(own => own.includes("@") && own.toLowerCase() === address);
+};
 
 // Lines longer than 75 octets are folded with CRLF + space, never inside a UTF-8 character.
 function fold(line: string) {

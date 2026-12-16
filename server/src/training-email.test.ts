@@ -98,6 +98,16 @@ test("worker claims once across concurrent ticks and renders a real invitation",
   } finally { Object.assign(env, old); }
 });
 
+test("an invitation to the sending mailbox itself goes out without a meeting request", async () => {
+  const old = { ...env }; Object.assign(env, { emailTransport: "smtp", smtpHost: "localhost", smtpUser: "", smtpFrom: "HR Digital <Person@Example.test>" });
+  try {
+    const { row, db } = fixture(); const messages: any[] = [];
+    await processTrainingEmails(new Date(), db, async (message: any) => { messages.push(message); return { rejected: [] }; });
+    assert.equal(row.status, "SENT"); assert.equal(messages[0].to, "person@example.test");
+    assert.equal(messages[0].icalEvent, undefined, "Microsoft 365 rejects a meeting request to its own organizer");
+  } finally { Object.assign(env, old); }
+});
+
 test("worker cancels deleted or absent participants and retains retryable failures", async () => {
   const old = { ...env }; Object.assign(env, { emailTransport: "smtp", smtpHost: "localhost", smtpUser: "" });
   try {
