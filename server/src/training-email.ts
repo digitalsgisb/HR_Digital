@@ -28,6 +28,32 @@ export async function queueTrainingEmails(tx: Prisma.TransactionClient, session:
   return { queued: result.count, recipients: recipients.length, withoutEmail: participants.length - recipients.length, enabled: trainingEmailReady(), historical: session.dateStart <= now, requested: notify };
 }
 
+// Everyone invited to an upcoming training also gets the training-day reminder, even
+// when the invitation came late: for example their email address was added after the
+// plan was saved and HR re-sent the invitation. Run on every worker tick, so people
+// invited that way before this existed are caught up too. Once reminder time has
+// passed nothing is created, and a reminder that already exists (sent or cancelled) is left alone.
+export async function ensureDayReminders(db: Prisma.TransactionClient = prisma, now = new Date(), sessionId?: string) {
+  const invitations = await db.trainingEmailJob.findMany({
+    where: { kind: "INVITATION", status: { in: ["PENDING", "SENDING", "SENT", "FAILED"] }, ...(sessionId ? { sessionId } : {}), session: { archivedAt: null, dateStart: { gt: now } } },
+    select: { sessionId: true, employeeId: true, session: { select: { dateStart: true } } }
+  });
+  if (!invitations.length) return 0;
+  const sessionIds = [...new Set(invitations.map(job => job.sessionId))];
+  const reminders = await db.trainingEmailJob.findMany({ where: { kind: "REMINDER", sessionId: { in: sessionIds } }, select: { sessionId: true, employeeId: true } });
+  const missing = invitations.filter(job => !reminders.some(reminder => reminder.sessionId === job.sessionId && reminder.employeeId === job.employeeId));
+  if (!missing.length) return 0;
+  const records = await db.trainingCompletion.findMany({ where: { sessionId: { in: sessionIds }, employeeId: { in: [...new Set(missing.map(job => job.employeeId))] } }, select: { sessionId: true, employeeId: true, status: true, employee: { select: { email: true, status: true } } } });
+  const data = missing.flatMap(job => {
+    const record = records.find(row => row.sessionId === job.sessionId && row.employeeId === job.employeeId);
+    const reminder = trainingEmailSchedule(job.session.dateStart, now).find(item => item.kind === "REMINDER");
+    if (!record || !reminder || !eligibleTrainingEmailRecipient(record.employee, record.status)) return [];
+    return [{ sessionId: job.sessionId, employeeId: job.employeeId, kind: "REMINDER", dueAt: reminder.dueAt, expiresAt: reminder.expiresAt, recipient: record.employee.email!.trim().toLowerCase() }];
+  });
+  if (!data.length) return 0;
+  return (await db.trainingEmailJob.createMany({ data, skipDuplicates: true })).count;
+}
+
 const FOREVER = new Date("9999-12-31");
 const activeJobStatuses = ["PENDING", "SENDING", "FAILED"];
 
@@ -246,7 +272,7 @@ export async function processCalendarCancellations(now = new Date(), db = prisma
 export function startTrainingEmailWorker() {
   if (!env.databaseUrl || !trainingEmailEnabled()) return () => {};
   let busy = false;
-  const tick = async () => { if (busy) return; busy = true; try { await ensureEvaluationEmails(); await ensureAbsenceNotices(); await processTrainingEmails(); await processCalendarCancellations(); } catch { console.error("Training email queue could not be processed. Check database connectivity and schema."); } finally { busy = false; } };
+  const tick = async () => { if (busy) return; busy = true; try { await ensureDayReminders(); await ensureEvaluationEmails(); await ensureAbsenceNotices(); await processTrainingEmails(); await processCalendarCancellations(); } catch { console.error("Training email queue could not be processed. Check database connectivity and schema."); } finally { busy = false; } };
   const timer = setInterval(() => { void tick(); }, 60000); timer.unref(); void tick();
   return () => clearInterval(timer);
 }

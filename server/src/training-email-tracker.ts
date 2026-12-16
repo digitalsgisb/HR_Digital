@@ -2,7 +2,7 @@ import { Router, type Request, type Response, type NextFunction } from "express"
 import { z } from "zod";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma.js";
-import { processCalendarCancellations, processTrainingEmails, queueCalendarCancellations, reinstateCalendarInvite, trainingEmailReady } from "./training-email.js";
+import { ensureDayReminders, processCalendarCancellations, processTrainingEmails, queueCalendarCancellations, reinstateCalendarInvite, trainingEmailReady } from "./training-email.js";
 import { attendedTraining, eligibleTrainingEmailRecipient, reminderProgress } from "./training-email-schedule.js";
 
 // Emails in the order a participant receives them.
@@ -124,6 +124,8 @@ export async function resendTrainingInvitations(sessionId: string, employeeId?: 
       await tx.trainingEmailJob.updateMany({ where: { sessionId, employeeId: record.employeeId, kind: "INVITATION", status: { not: "SENDING" } }, data: job });
       await tx.trainingEmailJob.createMany({ data: [{ sessionId, employeeId: record.employeeId, kind: "INVITATION", recipient, dueAt: now, expiresAt: session.dateStart }], skipDuplicates: true });
     }
+    // People invited for the first time here (e.g. their email was just added) need the day reminder too.
+    await ensureDayReminders(tx, now, sessionId);
     return { queued: people.length, skipped: records.filter(record => ["REQUIRED", "COMPLETED"].includes(record.status)).length - people.length };
   });
 }

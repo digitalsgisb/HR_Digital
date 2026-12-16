@@ -123,16 +123,20 @@ test("HR can remove a participant from a training to stop their emails, and rest
 test("HR re-sends the invitation for upcoming training, to everyone or one person", async () => {
   const session = { id: "s1", dateStart: at("2026-11-20T01:00Z") };
   const records = [
-    { employeeId: "e1", status: "REQUIRED", employee: { status: "ACTIVE", email: " E1@Example.test " } },
-    { employeeId: "e2", status: "COMPLETED", employee: { status: "ACTIVE", email: "e2@example.test" } },
-    { employeeId: "e3", status: "REQUIRED", employee: { status: "ACTIVE", email: null } },
-    { employeeId: "e4", status: "NOT_REQUIRED", employee: { status: "ACTIVE", email: "e4@example.test" } }
+    { sessionId: "s1", employeeId: "e1", status: "REQUIRED", employee: { status: "ACTIVE", email: " E1@Example.test " } },
+    { sessionId: "s1", employeeId: "e2", status: "COMPLETED", employee: { status: "ACTIVE", email: "e2@example.test" } },
+    { sessionId: "s1", employeeId: "e3", status: "REQUIRED", employee: { status: "ACTIVE", email: null } },
+    { sessionId: "s1", employeeId: "e4", status: "NOT_REQUIRED", employee: { status: "ACTIVE", email: "e4@example.test" } }
   ];
   const updates: any[] = [], creates: any[] = [];
   const tx: any = {
     trainingSession: { findFirst: async () => session },
-    trainingCompletion: { findMany: async ({ where }: any) => records.filter(row => !where.employeeId || row.employeeId === where.employeeId) },
-    trainingEmailJob: { updateMany: async (args: any) => { updates.push(args); return { count: 1 }; }, createMany: async (args: any) => { creates.push(...args.data); return { count: 0 }; } }
+    trainingCompletion: { findMany: async ({ where }: any) => records.filter(row => !where.employeeId || (where.employeeId.in ? where.employeeId.in.includes(row.employeeId) : row.employeeId === where.employeeId)) },
+    trainingEmailJob: {
+      updateMany: async (args: any) => { updates.push(args); return { count: 1 }; }, createMany: async (args: any) => { creates.push(...args.data); return { count: 0 }; },
+      // e1 and e2 hold an invitation; only e2 already has the training-day reminder.
+      findMany: async ({ where }: any) => where.kind === "INVITATION" ? ["e1", "e2"].map(employeeId => ({ sessionId: "s1", employeeId, session })) : [{ sessionId: "s1", employeeId: "e2" }]
+    }
   };
   const db = { $transaction: (fn: any) => fn(tx) } as any;
 
@@ -141,7 +145,10 @@ test("HR re-sends the invitation for upcoming training, to everyone or one perso
   assert.deepEqual(updates[0].where, { sessionId: "s1", employeeId: "e1", kind: "INVITATION", status: { not: "SENDING" } });
   assert.equal(updates[0].data.status, "PENDING"); assert.equal(updates[0].data.dueAt, now); assert.equal(updates[0].data.expiresAt, session.dateStart);
   assert.equal(updates[0].data.recipient, "e1@example.test"); assert.equal(updates[0].data.sentAt, null);
-  assert.equal(creates.length, 2, "people never invited get one too");
+  assert.equal(creates.filter(job => job.kind === "INVITATION").length, 2, "people never invited get one too");
+  const reminders = creates.filter(job => job.kind === "REMINDER");
+  assert.deepEqual(reminders.map(job => job.employeeId), ["e1"], "a late invitation also gets the day reminder");
+  assert.equal(reminders[0].dueAt.toISOString(), "2026-11-20T00:00:00.000Z"); assert.equal(reminders[0].recipient, "e1@example.test");
 
   updates.length = 0;
   assert.deepEqual(await resendTrainingInvitations("s1", "e2", now, db), { queued: 1, skipped: 0 });
