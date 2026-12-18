@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { env } from "./env.js";
 import { TRAINING_MATERIAL } from "./training-email.js";
-import { addTrainingMaterial, cleanFileName, parseMaterialUpload, processMaterialEmails, queueTrainingMaterial, trainerEmailSuggestion, trainingMaterialEmail } from "./training-material.js";
+import { addTrainingMaterial, cleanFileName, parseMaterialUpload, processMaterialEmails, queueTrainingMaterial, materialEmailText, trainerEmailSuggestion } from "./training-material.js";
 
 const now = new Date("2026-12-18T02:00Z");
 const dataUrl = (text: string, type = "application/pdf") => `data:${type};base64,${Buffer.from(text).toString("base64")}`;
@@ -63,24 +63,22 @@ test("sending queues one email per participant with an email address, or only th
   await assert.rejects(queueTrainingMaterial("s1", {}, now, db), /Attach the training material/);
 });
 
-test("the email lists the files and escapes HR's note", () => {
-  const email = trainingMaterialEmail({ name: "Siti", training: "Forklift safety", date: now, message: "Read <before> class", files: ["Slides.pdf", "Quiz.docx"] });
-  assert.equal(email.subject, "Training material: Forklift safety");
-  assert.match(email.text, /Hello Siti,\n\nRead <before> class\n\nPlease find the material for Forklift safety \(18 December 2026\)/);
-  assert.match(email.text, /• Slides.pdf\n• Quiz.docx/);
-  assert.match(email.html, /Read &lt;before&gt; class/); assert.match(email.html, /<li>Quiz.docx<\/li>/);
+test("HR's note and the file list go under the template text", () => {
+  assert.equal(materialEmailText("  Read before class  ", ["Slides.pdf", "Quiz.docx"]), "Read before class\n\nAttached:\n• Slides.pdf\n• Quiz.docx");
+  assert.equal(materialEmailText(null, ["Slides.pdf"]), "Attached:\n• Slides.pdf");
 });
 
 test("worker sends the files as attachments and records the send", async () => {
   const old = { ...env }; Object.assign(env, { emailTransport: "smtp", smtpHost: "localhost", smtpUser: "" });
   try {
     const row: any = { id: "j1", kind: TRAINING_MATERIAL, sessionId: "s1", employeeId: "e1", recipient: "e1@example.test", status: "PENDING", attempts: 0, claimToken: null, dueAt: now, cc: ["trainer@example.test"],
-      employee: { name: "Siti", employeeId: "E1", email: "E1@example.test", status: "ACTIVE" }, session: { id: "s1", archivedAt: null, dateStart: now, materialMessage: "See you there", course: { name: "Forklift safety" } } };
+      employee: { name: "Siti", employeeId: "E1", email: "E1@example.test", status: "ACTIVE" }, session: { id: "s1", archivedAt: null, dateStart: now, dateEnd: null, venue: "Hall A", trainerName: "Ahmad", detailsToken: "tok", materialMessage: "See you there <b>", course: { name: "Forklift safety" } } };
     let materials = [{ name: "Slides.pdf", contentType: "application/pdf", data: Buffer.from("slides") }];
     const events: any[] = []; const messages: any[] = [];
     const db: any = {
       trainingEmailEvent: { create: async ({ data }: any) => events.push(data) },
       trainingCompletion: { findFirst: async () => ({ status: "REQUIRED" }) },
+      trainingEmailTemplate: { findUnique: async () => null },
       trainingMaterial: { findMany: async () => materials },
       trainingEmailJob: {
         findMany: async () => row.status === "PENDING" ? [{ id: row.id }] : [],
@@ -90,8 +88,9 @@ test("worker sends the files as attachments and records the send", async () => {
     };
     await processMaterialEmails(now, db, async message => { messages.push(message); return { rejected: [] }; });
     assert.equal(messages.length, 1); assert.equal(row.status, "SENT");
-    assert.equal(messages[0].to, "e1@example.test"); assert.equal(messages[0].subject, "Training material: Forklift safety");
-    assert.match(messages[0].text, /See you there/); assert.equal(messages[0].cc, "trainer@example.test");
+    assert.equal(messages[0].to, "e1@example.test"); assert.equal(messages[0].subject, "Training material — Forklift safety");
+    assert.match(messages[0].text, /Your training material/); assert.match(messages[0].text, /See you there <b>\n\nAttached:\n• Slides.pdf/);
+    assert.match(messages[0].html, /See you there &lt;b&gt;/); assert.match(messages[0].html, /training\/details\/tok/); assert.equal(messages[0].cc, "trainer@example.test");
     assert.equal(messages[0].attachments[0].filename, "Slides.pdf"); assert.equal(messages[0].attachments[0].content.toString(), "slides");
     assert.equal(events[0].kind, TRAINING_MATERIAL); assert.equal(events[0].outcome, "SENT"); assert.deepEqual(events[0].cc, ["trainer@example.test"]);
 

@@ -5,7 +5,11 @@ import { z } from "zod";
 import { env } from "./env.js";
 import { prisma } from "./prisma.js";
 import { emailLogo, emailLogoCid } from "./email-template.js";
-import { recordTrainingEmailEvent, sendSmtpMail, trainingEmailEnabled, trainingEmailReady, TRAINING_MATERIAL } from "./training-email.js";
+import { recordTrainingEmailEvent, sendSmtpMail, trainingEmailDetails, trainingEmailEnabled, trainingEmailReady, TRAINING_MATERIAL } from "./training-email.js";
+import { renderConfiguredTrainingEmail, trainingEmailCopies, trainingEmailTemplate } from "./training-email-templates.js";
+import { employeeWithHod } from "./department-hod.js";
+import { resolvedHod } from "./training-evaluation.js";
+import { trainingPortalUrl } from "./training-portal.js";
 import { attendedTraining, eligibleTrainingEmailRecipient } from "./training-email-schedule.js";
 
 // HR attaches files (slides, handouts) to a training and emails them to its participants.
@@ -83,22 +87,9 @@ export async function queueTrainingMaterial(sessionId: string, input: { message?
   });
 }
 
-const escapeHtml = (value: string) => value.replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!);
-const dateFormat = new Intl.DateTimeFormat("en-MY", { timeZone: "Asia/Kuala_Lumpur", day: "numeric", month: "long", year: "numeric" });
-
-export function trainingMaterialEmail(input: { name: string; training: string; date: Date; message: string | null; files: string[] }) {
-  const intro = `Please find the material for ${input.training} (${dateFormat.format(input.date)}) attached to this email.`;
-  const fileList = input.files.map(file => `• ${file}`).join("\n");
-  const text = [`Hello ${input.name},`, ...(input.message ? [input.message] : []), intro, `Attached:\n${fileList}`, "Contact Human Resources if you have any questions.", "Human Resources"].join("\n\n");
-  const paragraph = (value: string) => `<p style="margin:0 0 14px">${escapeHtml(value).replace(/\n/g, "<br>")}</p>`;
-  const html = `<!doctype html><html><body style="margin:0;padding:24px;background:#f5f5f4;font-family:Arial,sans-serif;color:#1f2937;font-size:15px;line-height:1.5">
-<div style="max-width:600px;margin:0 auto;background:#ffffff;border-radius:12px;padding:28px">
-<img src="cid:${emailLogoCid}" alt="Sugihara" height="40" style="display:block;margin-bottom:20px">
-${paragraph(`Hello ${input.name},`)}${input.message ? paragraph(input.message) : ""}${paragraph(intro)}
-<ul style="margin:0 0 14px;padding-left:20px">${input.files.map(file => `<li>${escapeHtml(file)}</li>`).join("")}</ul>
-${paragraph("Contact Human Resources if you have any questions.")}${paragraph("Human Resources")}
-</div></body></html>`;
-  return { subject: `Training material: ${input.training}`.replace(/[\r\n]/g, " "), text, html };
+/** What goes under the template's text: HR's note for this send, then the attached files. */
+export function materialEmailText(message: string | null, files: string[]) {
+  return [...(message?.trim() ? [message.trim()] : []), `Attached:\n${files.map(file => `• ${file}`).join("\n")}`].join("\n\n");
 }
 
 type SendMail = (message: SendMailOptions) => Promise<{ rejected?: unknown[] }>;
@@ -113,7 +104,7 @@ export async function processMaterialEmails(now = new Date(), db = prisma, sendM
     const claimToken = randomUUID();
     const claimed = await db.trainingEmailJob.updateMany({ where: { id: candidate.id, kind: TRAINING_MATERIAL, status: "PENDING", dueAt: { lte: now }, expiresAt: { gt: now }, attempts: { lt: 5 } }, data: { status: "SENDING", claimToken, lockedAt: new Date(), attempts: { increment: 1 } } });
     if (!claimed.count) continue;
-    const job = await db.trainingEmailJob.findUniqueOrThrow({ where: { id: candidate.id }, include: { employee: true, session: { include: { course: true } } } });
+    const job = await db.trainingEmailJob.findUniqueOrThrow({ where: { id: candidate.id }, include: { employee: { include: { ...employeeWithHod } }, session: { include: { course: true } } } });
     const owned = { id: job.id, status: "SENDING", claimToken };
     const cancel = (lastError: string) => db.trainingEmailJob.updateMany({ where: owned, data: { status: "CANCELLED", claimToken: null, lockedAt: null, lastError } });
     const completion = await db.trainingCompletion.findFirst({ where: { sessionId: job.sessionId, employeeId: job.employeeId }, select: { status: true } });
@@ -121,12 +112,19 @@ export async function processMaterialEmails(now = new Date(), db = prisma, sendM
     const files = await db.trainingMaterial.findMany({ where: { sessionId: job.sessionId }, orderBy: { createdAt: "asc" } });
     if (!files.length) { await cancel("The training material was removed before it was sent."); continue; }
     const recipient = job.employee.email!.trim().toLowerCase();
-    const cc = (job.cc ?? []).filter(email => email !== recipient);
-    const attempt = { recipient, cc, messageId: `<training-${job.id}-${job.dueAt.getTime()}@hr-digital.local>` };
+    const attempt = { recipient, cc: [] as string[], messageId: `<training-${job.id}-${job.dueAt.getTime()}@hr-digital.local>` };
     try {
-      const content = trainingMaterialEmail({ name: job.employee.name || job.employee.employeeId, training: job.session.course.name, date: job.session.dateStart, message: job.session.materialMessage, files: files.map(file => file.name) });
+      // HR edits this email in Email settings, like the other training emails.
+      const settings = trainingEmailTemplate(TRAINING_MATERIAL, await db.trainingEmailTemplate.findUnique({ where: { kind: TRAINING_MATERIAL } }));
+      const details = trainingEmailDetails(job.session, job.employee.name || job.employee.employeeId);
+      const content = renderConfiguredTrainingEmail(settings, details, trainingPortalUrl(`/training/details/${job.session.detailsToken}`), false, materialEmailText(job.session.materialMessage, files.map(file => file.name)));
+      const extraPeople = settings.ccEmployeeIds.length ? await db.employee.findMany({ where: { id: { in: settings.ccEmployeeIds }, status: "ACTIVE" }, select: { email: true } }) : [];
+      // job.cc is the trainer's single copy, on one participant's email only.
+      const extraEmails = [...(job.cc ?? []), ...extraPeople.flatMap(person => person.email ? [person.email] : []), ...(settings.ccSuperior ? [job.employee.superiorEmail ?? ""] : [])];
+      const copies = trainingEmailCopies(settings, recipient, resolvedHod(job.employee), extraEmails);
+      attempt.cc = copies.cc ? copies.cc.split(", ") : [];
       const result = await sendMail({
-        from: env.smtpFrom, to: recipient, ...(cc.length ? { cc: cc.join(", ") } : {}), messageId: attempt.messageId, ...content,
+        from: env.smtpFrom, to: recipient, ...copies, replyTo: settings.replyTo || undefined, messageId: attempt.messageId, subject: content.subject, text: content.text, html: content.html,
         attachments: [...files.map(file => ({ filename: file.name, content: Buffer.from(file.data), contentType: file.contentType, contentDisposition: "attachment" as const })), { filename: "sugihara-logo.png", content: emailLogo, contentType: "image/png", cid: emailLogoCid, contentDisposition: "inline" as const }]
       });
       if (result.rejected?.length) throw new Error("Recipient rejected");

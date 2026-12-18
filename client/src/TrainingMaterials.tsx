@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { Copy, Download, FileText, Paperclip, Send, X } from "lucide-react";
+import { useEffect, useRef, useState, type DragEvent } from "react";
+import { Copy, Download, Paperclip, Plus, Send, X } from "lucide-react";
 import { workflowRequest } from "./FleetAccess";
 import { apiPath } from "./api-base";
 
@@ -36,6 +36,7 @@ export function TrainingMaterialCard({ sessionId, ready, started, participants, 
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [confirm, setConfirm] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const base = `/training-email/trainings/${encodeURIComponent(sessionId)}/materials`;
 
@@ -93,25 +94,38 @@ export function TrainingMaterialCard({ sessionId, ready, started, participants, 
   const lastSent = cells.map(cell => cell.sentAt).filter((value): value is string => !!value).sort().pop();
   const total = materials?.reduce((sum, row) => sum + row.size, 0) ?? 0;
 
+  const choose = () => input.current?.click();
+  const canAdd = !!materials && !busy && materials.length < MAX_FILES;
+  const drop = (event: DragEvent<HTMLElement>) => { event.preventDefault(); setDragging(false); if (canAdd) void attach(event.dataTransfer.files); };
+  const dragProps = {
+    onDragOver: (event: DragEvent<HTMLElement>) => { event.preventDefault(); if (canAdd) setDragging(true); },
+    onDragLeave: (event: DragEvent<HTMLElement>) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false); },
+    onDrop: drop,
+  };
+
   return <section className="card material-card">
-    <div className="section-header"><div><h3>Training material</h3><p className="journey-sub">Attach slides, handouts or notes, then email them to the participants as attachments.</p></div>
-      <div className="toolbar-actions">
-        <input ref={input} type="file" multiple hidden onChange={e => void attach(e.target.files)} />
-        <button className="button button-secondary" disabled={!materials || !!busy} onClick={() => input.current?.click()}><Paperclip size={16} />Attach files</button>
-      </div>
-    </div>
+    <div className="section-header"><div><h3>Training material</h3><p className="material-sub">Attach slides, handouts or notes, then email them to the participants. The email uses the “Training material” template in Email settings.</p></div></div>
+    <input ref={input} type="file" multiple hidden onChange={e => void attach(e.target.files)} />
     {error && <p role="alert" className="form-error">{error}</p>}
     {!materials && <p role="status">Loading material…</p>}
-    {materials && !materials.length && <p className="material-empty">No files attached yet. Up to {MAX_FILES} files, 5 MB each and 15 MB in total.</p>}
-    {materials && materials.length > 0 && <ul className="material-list">
-      {materials.map(file => <li key={file.id}>
-        <FileText size={16} aria-hidden="true" />
-        <a href={apiPath(`/api${base}/${encodeURIComponent(file.id)}`)} download={file.name}>{file.name}</a>
-        <small>{size(file.size)}</small>
-        <button className="material-remove" disabled={!!busy} onClick={() => void remove(file)} aria-label={`Remove ${file.name}`} title="Remove"><X size={14} /></button>
-      </li>)}
-      <li className="material-total"><small>{materials.length} {materials.length === 1 ? "file" : "files"} · {size(total)} of 15 MB</small></li>
-    </ul>}
+    {materials && !materials.length && <button type="button" className={`material-drop${dragging ? " dragging" : ""}`} disabled={!canAdd} onClick={choose} {...dragProps}>
+      <span className="material-drop-icon" aria-hidden="true"><Paperclip size={22} /></span>
+      <strong>Drop files here, or <u>choose files</u></strong>
+      <small>PDF, Word, PowerPoint, Excel, images or ZIP. Up to {MAX_FILES} files, 5 MB each and 15 MB in total.</small>
+    </button>}
+    {materials && materials.length > 0 && <div className={`material-files${dragging ? " dragging" : ""}`} {...dragProps}>
+      <ul className="material-list">
+        {materials.map(file => <li key={file.id}>
+          <FileBadge name={file.name} />
+          <span className="material-file"><a href={apiPath(`/api${base}/${encodeURIComponent(file.id)}`)} download={file.name} title={`Download ${file.name}`}>{file.name}</a><small>{size(file.size)}</small></span>
+          <button className="material-remove" disabled={!!busy} onClick={() => void remove(file)} aria-label={`Remove ${file.name}`} title="Remove"><X size={15} /></button>
+        </li>)}
+      </ul>
+      <div className="material-files-foot">
+        <button type="button" className="material-add" disabled={!canAdd} onClick={choose}><Plus size={15} />{materials.length >= MAX_FILES ? "File limit reached" : "Add more files"}</button>
+        <span className="material-capacity" aria-label={`${size(total)} of 15 MB used`}><small>{materials.length} {materials.length === 1 ? "file" : "files"}, {size(total)} of 15 MB</small><i><b style={{ width: `${Math.min(100, (total / MAX_TOTAL) * 100)}%` }} /></i></span>
+      </div>
+    </div>}
     <div className="material-send">
       <label className="field material-cc"><span>CC (optional)</span><input type="text" inputMode="email" value={cc} onChange={e => setCc(e.target.value)} placeholder={trainer ? `Email of ${trainer}` : "Trainer's email"} aria-describedby="material-cc-help" /><small id="material-cc-help" className="field-help">{badCc ? <span className="form-error">“{badCc}” is not a valid email address.</span> : "For example the trainer. They get one copy, not one per participant. Separate several addresses with ;"}</small></label>
       <label className="field material-message"><span>Message to participants (optional)</span><textarea value={message} maxLength={5000} rows={3} onChange={e => setMessage(e.target.value)} placeholder="For example: Please read the slides before the session." /></label>
@@ -125,6 +139,13 @@ export function TrainingMaterialCard({ sessionId, ready, started, participants, 
     {cells.length > 0 && <p className="field-help">Last sent: {sent} delivered{waiting ? `, ${waiting} sending` : ""}{failed ? `, ${failed} failed (use “Retry material email” on the person below)` : ""}{lastSent ? ` · ${new Date(lastSent).toLocaleString("en-MY", { timeZone: "Asia/Kuala_Lumpur", dateStyle: "medium", timeStyle: "short" })}` : ""}.</p>}
     {confirm && materials && <SendMaterialDialog count={recipients.length} files={materials.length} cc={ccList} onCancel={() => setConfirm(false)} onConfirm={() => void send()} />}
   </section>;
+}
+
+/** A small document shape showing the file type, coloured by kind so a list of files scans at a glance. */
+function FileBadge({ name }: { name: string }) {
+  const ext = (/\.([a-z0-9]{1,5})$/i.exec(name)?.[1] ?? "file").toLowerCase();
+  const kind = ext === "pdf" ? "pdf" : ["doc", "docx", "rtf", "txt", "odt"].includes(ext) ? "doc" : ["xls", "xlsx", "csv", "ods"].includes(ext) ? "sheet" : ["ppt", "pptx", "odp"].includes(ext) ? "slides" : ["png", "jpg", "jpeg", "gif", "webp", "svg", "heic"].includes(ext) ? "image" : "other";
+  return <span className={`file-badge ${kind}`} aria-hidden="true">{ext.slice(0, 4)}</span>;
 }
 
 function SendMaterialDialog({ count, files, cc, onCancel, onConfirm }: { count: number; files: number; cc: string[]; onCancel: () => void; onConfirm: () => void }) {
