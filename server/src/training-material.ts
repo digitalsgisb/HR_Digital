@@ -1,4 +1,5 @@
 import { Router, type Request, type Response, type NextFunction } from "express";
+import multer from "multer";
 import { randomUUID } from "node:crypto";
 import type { SendMailOptions } from "nodemailer";
 import { z } from "zod";
@@ -16,9 +17,10 @@ import { attendedTraining, eligibleTrainingEmailRecipient } from "./training-ema
 // Every send is a queued job per person, like the other training emails, so it shows in
 // the tracker history and a failed send can be retried.
 
-export const MAX_MATERIAL_BYTES = 5 * 1024 * 1024;
-// All files go in one email; mail servers commonly refuse messages much past 20 MB.
-export const MAX_TOTAL_MATERIAL_BYTES = 15 * 1024 * 1024;
+// All files go in one email. Microsoft 365 refuses messages over about 35 MB, and attachments
+// grow by a third when encoded for email, so 25 MB of files is the most that reliably arrives.
+export const MAX_TOTAL_MATERIAL_BYTES = 25 * 1024 * 1024;
+export const MAX_MATERIAL_BYTES = MAX_TOTAL_MATERIAL_BYTES;
 export const MAX_MATERIALS = 10;
 const SEND_WINDOW_MS = 7 * 86400000;
 // File types mail servers block and that should never go to staff from HR.
@@ -34,28 +36,27 @@ export function cleanFileName(name: string) {
   return base.replace(/[\u0000-\u001f\u007f"]/g, "").trim().slice(0, 200);
 }
 
-/** Reads a browser data URL ("data:application/pdf;base64,...") into a file. */
-export function parseMaterialUpload(input: { name: string; data: string }) {
+export type MaterialUpload = { name: string; contentType?: string; data: Buffer };
+
+/** Checks an uploaded file before it is stored. */
+export function parseMaterialUpload(input: MaterialUpload) {
   const name = cleanFileName(input.name);
   if (!name) throw new HttpError(400, "The file needs a name.");
   if (blockedExtension.test(name)) throw new HttpError(400, `${name} can't be sent by email. Send documents, slides, spreadsheets, images, videos or a ZIP instead.`);
-  const match = /^data:([^;,]*)(;[^,]*)?;base64,(.*)$/s.exec(input.data);
-  if (!match) throw new HttpError(400, `${name} could not be read. Please choose it again.`);
-  const data = Buffer.from(match[3], "base64");
-  if (!data.length) throw new HttpError(400, `${name} is empty.`);
-  if (data.length > MAX_MATERIAL_BYTES) throw new HttpError(413, `${name} is larger than 5 MB. Share large files by link instead.`);
-  return { name, contentType: match[1] || "application/octet-stream", size: data.length, data };
+  if (!input.data.length) throw new HttpError(400, `${name} is empty.`);
+  if (input.data.length > MAX_MATERIAL_BYTES) throw new HttpError(413, `${name} is larger than 25 MB, the most an email can carry. Share it by link in the message instead.`);
+  return { name, contentType: input.contentType?.trim() || "application/octet-stream", size: input.data.length, data: new Uint8Array(input.data) };
 }
 
 const materialMeta = { id: true, name: true, contentType: true, size: true, createdAt: true } as const;
 
-export async function addTrainingMaterial(sessionId: string, input: { name: string; data: string }, db = prisma) {
+export async function addTrainingMaterial(sessionId: string, input: MaterialUpload, db = prisma) {
   const file = parseMaterialUpload(input);
   const session = await db.trainingSession.findFirst({ where: { id: sessionId, archivedAt: null }, select: { id: true } });
   if (!session) throw new HttpError(404, "Training was not found.");
   const existing = await db.trainingMaterial.findMany({ where: { sessionId }, select: { size: true } });
   if (existing.length >= MAX_MATERIALS) throw new HttpError(409, `A training can have up to ${MAX_MATERIALS} files. Remove one first.`);
-  if (existing.reduce((sum, row) => sum + row.size, 0) + file.size > MAX_TOTAL_MATERIAL_BYTES) throw new HttpError(413, "All files together must stay under 15 MB, because they go in one email. Remove a file or share large files by link.");
+  if (existing.reduce((sum, row) => sum + row.size, 0) + file.size > MAX_TOTAL_MATERIAL_BYTES) throw new HttpError(413, "All files together must stay under 25 MB, because they go in one email. Remove a file, or share large files by link in the message.");
   return db.trainingMaterial.create({ data: { sessionId, ...file }, select: materialMeta });
 }
 
@@ -164,9 +165,15 @@ export function createTrainingMaterialRouter() {
     res.json({ message: session.materialMessage ?? "", cc: session.materialCc.length ? session.materialCc : await trainerEmailSuggestion(session.trainerName), trainer: session.trainerName, materials: session.materials });
   }));
 
-  router.post(base, asyncHandler(async (req, res) => {
-    const input = z.object({ name: z.string().max(500), data: z.string().min(1) }).parse(req.body ?? {});
-    res.status(201).json(await addTrainingMaterial(param(req.params.id), input));
+  // The file arrives as multipart form data (field "file"), not base64 JSON, so large files upload reliably.
+  const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_MATERIAL_BYTES, files: 1 } }).single("file");
+  router.post(base, (req, res, next) => upload(req, res, error => {
+    if (error instanceof multer.MulterError) return next(new HttpError(413, error.code === "LIMIT_FILE_SIZE" ? "The file is larger than 25 MB, the most an email can carry. Share it by link in the message instead." : "Upload one file at a time."));
+    if (error) return next(error);
+    if (!req.file) return next(new HttpError(400, "Choose a file to attach."));
+    // Browsers send the name as UTF-8 but multer reads it as Latin-1.
+    const name = Buffer.from(req.file.originalname, "latin1").toString("utf8");
+    addTrainingMaterial(param(req.params.id), { name, contentType: req.file.mimetype, data: req.file.buffer }).then(saved => { res.status(201).json(saved); }, next);
   }));
 
   router.post(`${base}/send`, asyncHandler(async (req, res) => {

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import { Copy, Download, Paperclip, Plus, Send, X } from "lucide-react";
 import { workflowRequest } from "./FleetAccess";
-import { apiPath } from "./api-base";
+import { apiBase, apiPath } from "./api-base";
 
 type Material = { id: string; name: string; contentType: string; size: number; createdAt: string };
 /** The parts of a tracker participant these tools need. */
@@ -11,16 +11,22 @@ export type MaterialParticipant = {
 };
 
 export const MATERIAL_KIND = "TRAINING_MATERIAL";
-const MAX_FILE = 5 * 1024 * 1024;
-const MAX_TOTAL = 15 * 1024 * 1024;
+// Everything goes in one email, and Microsoft 365 refuses emails much over 25 MB of attachments.
+const MAX_TOTAL = 25 * 1024 * 1024;
+const MAX_FILE = MAX_TOTAL;
 const MAX_FILES = 10;
 
 const size = (bytes: number) => bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
-const readAsDataUrl = (file: File) => new Promise<string>((resolve, reject) => {
-  const reader = new FileReader();
-  reader.onload = () => resolve(String(reader.result));
-  reader.onerror = () => reject(new Error(`${file.name} could not be read.`));
-  reader.readAsDataURL(file);
+/** Uploads one file as form data, reporting progress (large files take a moment). */
+const uploadFile = (path: string, file: File, onProgress: (percent: number) => void) => new Promise<Material>((resolve, reject) => {
+  const request = new XMLHttpRequest();
+  request.open("POST", `${apiBase}${path}`);
+  request.responseType = "json";
+  request.upload.onprogress = event => { if (event.lengthComputable) onProgress(Math.round((event.loaded / event.total) * 100)); };
+  request.onload = () => request.status >= 200 && request.status < 300 ? resolve(request.response as Material) : reject(new Error((request.response as { message?: string } | null)?.message || `${file.name} was not uploaded.`));
+  request.onerror = () => reject(new Error(`${file.name} was not uploaded. Check your connection and try again.`));
+  const body = new FormData(); body.append("file", file, file.name);
+  request.send(body);
 });
 const attended = (person: MaterialParticipant) => !!person.checkedInAt || person.attendance === "COMPLETED";
 /** Who the server will email: on the training, active, with an email address. */
@@ -55,11 +61,11 @@ export function TrainingMaterialCard({ sessionId, ready, started, participants, 
     for (const file of Array.from(files)) {
       const total = current.reduce((sum, row) => sum + row.size, 0);
       if (current.length >= MAX_FILES) { setError(`A training can have up to ${MAX_FILES} files.`); break; }
-      if (file.size > MAX_FILE) { setError(`${file.name} is larger than 5 MB. Share large files by link in the message instead.`); continue; }
-      if (total + file.size > MAX_TOTAL) { setError(`${file.name} was not added: all files together must stay under 15 MB, because they go in one email.`); continue; }
+      if (file.size > MAX_FILE) { setError(`${file.name} is ${size(file.size)}. An email can carry at most 25 MB, so share this file by link in the message instead.`); continue; }
+      if (total + file.size > MAX_TOTAL) { setError(`${file.name} was not added: all files together must stay under 25 MB, because they go in one email. ${size(MAX_TOTAL - total)} is left.`); continue; }
       setBusy(`Uploading ${file.name}…`);
       try {
-        const saved = await workflowRequest<Material>(base, { name: file.name, data: await readAsDataUrl(file) });
+        const saved = await uploadFile(base, file, percent => setBusy(`Uploading ${file.name}… ${percent}%`));
         current = [...current, saved]; setMaterials(current);
       } catch (e) { setError(e instanceof Error ? e.message : `${file.name} was not uploaded.`); }
     }
@@ -111,7 +117,7 @@ export function TrainingMaterialCard({ sessionId, ready, started, participants, 
     {materials && !materials.length && <button type="button" className={`material-drop${dragging ? " dragging" : ""}`} disabled={!canAdd} onClick={choose} {...dragProps}>
       <span className="material-drop-icon" aria-hidden="true"><Paperclip size={22} /></span>
       <strong>Drop files here, or <u>choose files</u></strong>
-      <small>PDF, Word, PowerPoint, Excel, images or ZIP. Up to {MAX_FILES} files, 5 MB each and 15 MB in total.</small>
+      <small>PDF, Word, PowerPoint, Excel, images or ZIP. Up to {MAX_FILES} files and 25 MB in total.</small>
     </button>}
     {materials && materials.length > 0 && <div className={`material-files${dragging ? " dragging" : ""}`} {...dragProps}>
       <ul className="material-list">
@@ -123,7 +129,7 @@ export function TrainingMaterialCard({ sessionId, ready, started, participants, 
       </ul>
       <div className="material-files-foot">
         <button type="button" className="material-add" disabled={!canAdd} onClick={choose}><Plus size={15} />{materials.length >= MAX_FILES ? "File limit reached" : "Add more files"}</button>
-        <span className="material-capacity" aria-label={`${size(total)} of 15 MB used`}><small>{materials.length} {materials.length === 1 ? "file" : "files"}, {size(total)} of 15 MB</small><i><b style={{ width: `${Math.min(100, (total / MAX_TOTAL) * 100)}%` }} /></i></span>
+        <span className="material-capacity" aria-label={`${size(total)} of 25 MB used`}><small>{materials.length} {materials.length === 1 ? "file" : "files"}, {size(total)} of 25 MB</small><i><b style={{ width: `${Math.min(100, (total / MAX_TOTAL) * 100)}%` }} /></i></span>
       </div>
     </div>}
     <div className="material-send">

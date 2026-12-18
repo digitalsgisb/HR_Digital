@@ -5,16 +5,18 @@ import { TRAINING_MATERIAL } from "./training-email.js";
 import { addTrainingMaterial, cleanFileName, parseMaterialUpload, processMaterialEmails, queueTrainingMaterial, materialEmailText, trainerEmailSuggestion } from "./training-material.js";
 
 const now = new Date("2026-12-18T02:00Z");
-const dataUrl = (text: string, type = "application/pdf") => `data:${type};base64,${Buffer.from(text).toString("base64")}`;
+const upload = (name: string, text: string, contentType = "application/pdf") => ({ name, contentType, data: Buffer.from(text) });
 
-test("uploads are read from data URLs and unsafe names or types are refused", () => {
-  const file = parseMaterialUpload({ name: "C:\\fakepath\\Slides \"v2\".pdf", data: dataUrl("slides") });
+test("uploads keep a clean name and unsafe names, empty or oversized files are refused", () => {
+  const file = parseMaterialUpload(upload("C:\\fakepath\\Slides \"v2\".pdf", "slides"));
   assert.equal(file.name, "Slides v2.pdf"); assert.equal(file.contentType, "application/pdf"); assert.equal(file.size, 6);
-  assert.equal(file.data.toString(), "slides");
+  assert.equal(Buffer.from(file.data).toString(), "slides");
   assert.equal(cleanFileName("../a\r\nb.docx"), "ab.docx");
-  assert.throws(() => parseMaterialUpload({ name: "setup.exe", data: dataUrl("x") }), /can't be sent by email/);
-  assert.throws(() => parseMaterialUpload({ name: "notes.pdf", data: "not a data url" }), /could not be read/);
-  assert.throws(() => parseMaterialUpload({ name: "big.pdf", data: dataUrl("x".repeat(5 * 1024 * 1024 + 1)) }), /larger than 5 MB/);
+  assert.throws(() => parseMaterialUpload(upload("setup.exe", "x")), /can't be sent by email/);
+  assert.throws(() => parseMaterialUpload(upload("notes.pdf", "")), /is empty/);
+  assert.equal(parseMaterialUpload(upload("big.pdf", "x".repeat(25 * 1024 * 1024))).size, 25 * 1024 * 1024, "25 MB is allowed");
+  assert.throws(() => parseMaterialUpload(upload("huge.pdf", "x".repeat(25 * 1024 * 1024 + 1))), /larger than 25 MB/);
+  assert.equal(parseMaterialUpload({ name: "a.bin", data: Buffer.from("x") }).contentType, "application/octet-stream");
 });
 
 test("a training keeps its files under the per-training limits", async () => {
@@ -23,10 +25,10 @@ test("a training keeps its files under the per-training limits", async () => {
     trainingSession: { findFirst: async () => ({ id: "s1" }) },
     trainingMaterial: { findMany: async () => sizes.map(size => ({ size })), create: async ({ data }: any) => { created.push(data); return { id: "m1", name: data.name } } }
   });
-  assert.deepEqual(await addTrainingMaterial("s1", { name: "a.pdf", data: dataUrl("abc") }, db([])), { id: "m1", name: "a.pdf" });
+  assert.deepEqual(await addTrainingMaterial("s1", upload("a.pdf", "abc"), db([])), { id: "m1", name: "a.pdf" });
   assert.equal(created[0].sessionId, "s1"); assert.equal(created[0].size, 3);
-  await assert.rejects(addTrainingMaterial("s1", { name: "a.pdf", data: dataUrl("abc") }, db(Array(10).fill(1))), /up to 10 files/);
-  await assert.rejects(addTrainingMaterial("s1", { name: "a.pdf", data: dataUrl("abc") }, db([15 * 1024 * 1024 - 2])), /under 15 MB/);
+  await assert.rejects(addTrainingMaterial("s1", upload("a.pdf", "abc"), db(Array(10).fill(1))), /up to 10 files/);
+  await assert.rejects(addTrainingMaterial("s1", upload("a.pdf", "abc"), db([25 * 1024 * 1024 - 2])), /under 25 MB/);
 });
 
 test("sending queues one email per participant with an email address, or only those who attended", async () => {
@@ -107,4 +109,27 @@ test("the trainer's email is suggested only when their name matches exactly one 
   assert.deepEqual(await trainerEmailSuggestion("Ahmad", db([{ email: "a@x.test" }, { email: "b@x.test" }])), []);
   assert.deepEqual(await trainerEmailSuggestion("  ", db([{ email: "a@x.test" }])), []);
   assert.deepEqual(await trainerEmailSuggestion(null, db([{ email: "a@x.test" }])), []);
+});
+
+test("the upload route takes a multipart file and refuses anything over 25 MB", async t => {
+  const { createApp } = await import("./app.js");
+  const { prisma } = await import("./prisma.js");
+  const originals = { session: prisma.trainingSession.findFirst, list: prisma.trainingMaterial.findMany, create: prisma.trainingMaterial.create };
+  let stored: any;
+  (prisma.trainingSession as any).findFirst = async () => ({ id: "s1" });
+  (prisma.trainingMaterial as any).findMany = async () => [];
+  (prisma.trainingMaterial as any).create = async ({ data }: any) => { stored = data; return { id: "m1", name: data.name, size: data.size }; };
+  t.after(() => { Object.assign(prisma.trainingSession, { findFirst: originals.session }); Object.assign(prisma.trainingMaterial, { findMany: originals.list, create: originals.create }); });
+  const server = createApp({ auth: false }).listen(0, "127.0.0.1"); await new Promise<void>(resolve => server.once("listening", resolve));
+  t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
+  const address = server.address(); assert.ok(address && typeof address !== "string");
+  const url = `http://127.0.0.1:${address.port}/api/training-email/trainings/s1/materials`;
+  const form = (size: number, name = "Kursus ISO – Day 1.pdf") => { const body = new FormData(); body.append("file", new Blob([new Uint8Array(size)], { type: "application/pdf" }), name); return body; };
+
+  const ok = await fetch(url, { method: "POST", body: form(8 * 1024 * 1024) });
+  assert.equal(ok.status, 201, "an 8 MB file is no longer refused");
+  assert.equal(stored.name, "Kursus ISO – Day 1.pdf", "non-ASCII names survive"); assert.equal(stored.contentType, "application/pdf"); assert.equal(stored.size, 8 * 1024 * 1024);
+  const big = await fetch(url, { method: "POST", body: form(25 * 1024 * 1024 + 1) });
+  assert.equal(big.status, 413); assert.match((await big.json() as any).message, /larger than 25 MB/);
+  assert.equal((await fetch(url, { method: "POST", body: new FormData() })).status, 400);
 });

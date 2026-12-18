@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, CalendarDays, Check, MapPin, RefreshCw, RotateCcw, Search, Send, Undo2, UserMinus } from "lucide-react";
+import { ArrowLeft, ArrowRight, CalendarDays, Check, MapPin, Paperclip, RefreshCw, RotateCcw, Search, Send, Undo2, UserMinus, Users } from "lucide-react";
 import { workflowRequest } from "./FleetAccess";
 import { apiPath } from "./api-base";
 import { errorText, optimistic } from "./optimistic";
@@ -89,6 +89,8 @@ function TrainingEmailDetail({ id, onBack, showNotice }: { id: string; onBack: (
   const [open, setOpen] = useState<string | null>(null);
   const [filter, setFilter] = useState<"all" | "failed" | "outstanding" | "no-email">("all");
   const [query, setQuery] = useState("");
+  // Participants and training material are separate tabs so neither page gets crowded.
+  const [tab, setTab] = useState<"participants" | "material">("participants");
   const load = async (quiet = false) => {
     if (!quiet) setBusy(true); setError("");
     try { setData(await workflowRequest<TrainingDetail>(`/training-email/trainings/${encodeURIComponent(id)}`)); }
@@ -171,8 +173,13 @@ function TrainingEmailDetail({ id, onBack, showNotice }: { id: string; onBack: (
         <div className="card"><span>Scheduled</span><strong>{data.emails.scheduled}</strong><small>{data.emails.failed} failed</small></div>
         <div className="card"><span>Evaluations</span><strong>{data.evaluations.submitted}/{data.evaluations.eligible}</strong><small>{data.evaluations.outstanding} outstanding</small></div>
       </div>
-      <TrainingMaterialCard sessionId={id} ready={data.ready} started={!upcoming} participants={data.participants} onSent={() => void load(true)} showNotice={showNotice} />
-      <section className="card data-card journey-card">
+      <div className="tracker-tabs" role="tablist" aria-label="Training sections">
+        <button role="tab" id="tab-participants" aria-controls="panel-participants" aria-selected={tab === "participants"} className={tab === "participants" ? "active" : ""} onClick={() => setTab("participants")}><Users size={16} />Participants<em>{data.participants.length}</em></button>
+        <button role="tab" id="tab-material" aria-controls="panel-material" aria-selected={tab === "material"} className={tab === "material" ? "active" : ""} onClick={() => setTab("material")}><Paperclip size={16} />Training material</button>
+      </div>
+      {/* Kept mounted while hidden so a half-written message or CC survives switching tabs. */}
+      <div role="tabpanel" id="panel-material" aria-labelledby="tab-material" hidden={tab !== "material"}><TrainingMaterialCard sessionId={id} ready={data.ready} started={!upcoming} participants={data.participants} onSent={() => void load(true)} showNotice={showNotice} /></div>
+      <section role="tabpanel" id="panel-participants" aria-labelledby="tab-participants" hidden={tab !== "participants"} className="card data-card journey-card">
         <div className="section-header tracker-table-head"><div><h3>Participant journeys</h3><p className="journey-sub">Each line follows one person from invitation to the 3-month review. Anyone who doesn’t check in gets an absence notice a week after training instead of an evaluation.</p></div><div className="tracker-filters"><label className="compact-search"><Search size={15} /><input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search name, staff ID or email" aria-label="Search participants" /></label><label className="field">Show<select value={filter} onChange={e => setFilter(e.target.value as typeof filter)}><option value="all">Everyone</option><option value="failed">Failed emails</option><option value="outstanding">Evaluation outstanding</option><option value="no-email">No email address</option></select></label><ParticipantEmailTools people={people} title={data.title} showNotice={showNotice} /></div></div>
         <div className="journey-list">
           {people.length > 0 && <div className="journey-row journey-phases" aria-hidden="true"><span /><div className="journey-rail-grid"><span style={{ gridColumn: "1 / 3" }}>Before training</span><span style={{ gridColumn: "3 / 4" }}>Training day</span><span style={{ gridColumn: "4 / 9" }}>After training</span></div><span /></div>}

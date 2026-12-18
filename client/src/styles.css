@@ -2021,6 +2021,16 @@ body.fleet-access-mode { min-height: 100svh; overflow: visible; }
 .tracker-filters .compact-search{flex:0 1 300px;min-width:220px;height:40px}
 @media (max-width:720px){.tracker-filters{width:100%}.tracker-filters .compact-search,.tracker-filters .field{flex:1 1 100%}}
 
+/* Training tracker: Participants / Training material tabs */
+.tracker-tabs{display:flex;gap:4px;border-bottom:1px solid var(--line)}
+.tracker-tabs button{display:inline-flex;align-items:center;gap:8px;margin-bottom:-1px;padding:12px 16px;border:0;border-bottom:3px solid transparent;background:none;color:var(--muted);font:inherit;font-size:var(--fs-md);font-weight:800;cursor:pointer;transition:color var(--dur-state) var(--ease),border-color var(--dur-state) var(--ease)}
+.tracker-tabs button:hover{color:var(--ink)}
+.tracker-tabs button.active{border-bottom-color:var(--red);color:var(--ink)}
+.tracker-tabs em{min-width:22px;padding:1px 7px;border-radius:var(--r-pill);background:var(--line);color:var(--ink);font-size:var(--fs-xs);font-style:normal;text-align:center}
+.tracker-tabs button.active em{background:#fbe9ec;color:var(--red)}
+[role="tabpanel"][hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){.tracker-tabs button{transition:none}}
+
 /* Training material and participant email tools (training tracker) */
 .material-card{display:grid;gap:16px}
 .material-card .section-header{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap;margin:0}
