@@ -2020,3 +2020,27 @@ body.fleet-access-mode { min-height: 100svh; overflow: visible; }
 .tracker-filters{display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap}
 .tracker-filters .compact-search{flex:0 1 300px;min-width:220px;height:40px}
 @media (max-width:720px){.tracker-filters{width:100%}.tracker-filters .compact-search,.tracker-filters .field{flex:1 1 100%}}
+
+/* Training material and participant email tools (training tracker) */
+.material-card{display:grid;gap:14px}
+.material-card .section-header{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap}
+.material-card .section-header h3{margin:0}
+.material-card .section-header p.journey-sub{margin:4px 0 0;color:var(--muted);font-size:var(--fs-base)}
+.material-empty{margin:0;color:var(--muted);font-size:var(--fs-sm)}
+.material-list{display:grid;gap:6px;margin:0;padding:0;list-style:none}
+.material-list li{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--line);border-radius:var(--r-sm);background:#fff}
+.material-list li>svg{flex:none;color:var(--muted)}
+.material-list a{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink);font-weight:700;text-decoration:none}
+.material-list a:hover{text-decoration:underline}
+.material-list small{color:var(--muted);font-size:var(--fs-xs)}
+.material-list li.material-total{justify-content:flex-end;padding:0 2px;border:0;background:none}
+.material-remove{display:inline-grid;place-items:center;width:26px;height:26px;border:1px solid transparent;border-radius:var(--r-pill);background:none;color:var(--muted);cursor:pointer}
+.material-remove:hover{color:var(--danger);border-color:#e7b9b4;background:var(--danger-soft)}
+.material-send{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px;align-items:end}
+.material-cc{grid-column:1/-1;max-width:520px}
+.material-cc small{font-size:var(--fs-xs)}
+.material-message textarea{width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:var(--r-sm);font:inherit;font-size:var(--fs-base);resize:vertical}
+.material-actions{display:flex;gap:10px;align-items:end;flex-wrap:wrap}
+.material-actions .field select{min-width:200px}
+.participant-email-tools{display:flex;gap:8px;align-items:end;flex-wrap:wrap}
+@media (max-width:760px){.material-send{grid-template-columns:1fr}}

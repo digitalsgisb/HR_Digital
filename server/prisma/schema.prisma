@@ -148,6 +148,11 @@ model TrainingSession {
   notes       String?
   completions TrainingCompletion[]
   emailJobs   TrainingEmailJob[]
+  materials   TrainingMaterial[]
+  // HR's note in the latest training-material email.
+  materialMessage String?
+  // Who is copied on the training-material email (usually the trainer), remembered for next time.
+  materialCc  String[] @default([])
   archivedAt  DateTime?
   createdAt   DateTime             @default(now())
   updatedAt   DateTime             @updatedAt
@@ -155,6 +160,20 @@ model TrainingSession {
   @@index([courseId])
   @@index([dateStart])
   @@index([archivedAt])
+}
+
+// Files HR attaches to a training (slides, handouts) and emails to its participants.
+model TrainingMaterial {
+  id          String          @id @default(cuid())
+  sessionId   String
+  session     TrainingSession @relation(fields: [sessionId], references: [id])
+  name        String
+  contentType String
+  size        Int
+  data        Bytes
+  createdAt   DateTime        @default(now())
+
+  @@index([sessionId])
 }
 
 model TrainingEmailJob {
@@ -173,6 +192,8 @@ model TrainingEmailJob {
   lockedAt    DateTime?
   sentAt      DateTime?
   lastError   String?
+  // Extra CC for this one email (the trainer's single copy of the training material).
+  cc          String[] @default([])
   events      TrainingEmailEvent[]
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt

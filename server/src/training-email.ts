@@ -112,7 +112,7 @@ export async function processTrainingEmails(now = new Date(), db = prisma, sendM
   await db.trainingEmailJob.updateMany({ where: { status: "SENDING", lockedAt: { lt: stale }, attempts: { gte: 5 } }, data: { status: "FAILED", claimToken: null, lockedAt: null, lastError: "Delivery was interrupted. Check the provider logs before retrying." } });
   await db.trainingEmailJob.updateMany({ where: { status: "SENDING", lockedAt: { lt: stale }, attempts: { lt: 5 } }, data: { status: "PENDING", claimToken: null, lockedAt: null } });
   await db.trainingEmailJob.updateMany({ where: { status: { in: ["PENDING", "FAILED"] }, expiresAt: { lte: now } }, data: { status: "CANCELLED", lastError: "The delivery window has passed." } });
-  const candidates = await db.trainingEmailJob.findMany({ where: { kind: { not: CALENDAR_CANCEL }, status: "PENDING", dueAt: { lte: now }, expiresAt: { gt: now }, attempts: { lt: 5 }, session: { archivedAt: null } }, orderBy: { dueAt: "asc" }, take: 50, select: { id: true } });
+  const candidates = await db.trainingEmailJob.findMany({ where: { kind: { notIn: [CALENDAR_CANCEL, TRAINING_MATERIAL] }, status: "PENDING", dueAt: { lte: now }, expiresAt: { gt: now }, attempts: { lt: 5 }, session: { archivedAt: null } }, orderBy: { dueAt: "asc" }, take: 50, select: { id: true } });
   for (const candidate of candidates) {
     const claimToken = randomUUID();
     const claimed = await db.trainingEmailJob.updateMany({ where: { id: candidate.id, status: "PENDING", dueAt: { lte: now }, expiresAt: { gt: now }, attempts: { lt: 5 }, session: { archivedAt: null } }, data: { status: "SENDING", claimToken, lockedAt: new Date(), attempts: { increment: 1 } } });
@@ -197,7 +197,7 @@ export async function processTrainingEmails(now = new Date(), db = prisma, sendM
 
 // History must never change delivery state: a logging failure is reported but
 // does not turn an accepted message into a retry (which would send a duplicate).
-async function recordTrainingEmailEvent(db: typeof prisma, job: { id: string; sessionId: string; employeeId: string; kind: string }, attempt: { recipient: string; cc: string[]; messageId: string | null }, outcome: "SENT" | "FAILED", error?: string) {
+export async function recordTrainingEmailEvent(db: typeof prisma, job: { id: string; sessionId: string; employeeId: string; kind: string }, attempt: { recipient: string; cc: string[]; messageId: string | null }, outcome: "SENT" | "FAILED", error?: string) {
   try {
     await db.trainingEmailEvent.create({ data: { jobId: job.id, sessionId: job.sessionId, employeeId: job.employeeId, kind: job.kind, recipient: attempt.recipient, cc: attempt.cc, outcome, messageId: attempt.messageId, error: error?.slice(0, 500) ?? null } });
   } catch {
@@ -206,6 +206,8 @@ async function recordTrainingEmailEvent(db: typeof prisma, job: { id: string; se
 }
 
 export const CALENDAR_CANCEL = "CALENDAR_CANCEL";
+// Sent by training-material.ts, which has its own worker.
+export const TRAINING_MATERIAL = "TRAINING_MATERIAL";
 type Db = typeof prisma | Prisma.TransactionClient;
 
 // Takes the training out of the Outlook calendar of everyone who was sent the

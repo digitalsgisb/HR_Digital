@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight, CalendarDays, Check, MapPin, RefreshCw, RotateCc
 import { workflowRequest } from "./FleetAccess";
 import { apiPath } from "./api-base";
 import { errorText, optimistic } from "./optimistic";
+import { MATERIAL_KIND, ParticipantEmailTools, TrainingMaterialCard } from "./TrainingMaterials";
 
 type Phase = "UPCOMING" | "IN_PROGRESS" | "FOLLOW_UP";
 type KindCounts = { sent: number; scheduled: number; failed: number; cancelled: number };
@@ -25,7 +26,7 @@ type TrainingDetail = Omit<TrainingSummary, "participants"> & { ready: boolean; 
 export const trackerKinds: Array<[string, string]> = [["INVITATION", "Invitation"], ["REMINDER", "Day reminder"], ["FOLLOW_UP", "Evaluation request"], ["SUMMARY_REMINDER", "Evaluation reminders"], ["HOD_SUMMARY", "Copy to HOD"], ["SUPERIOR_REVIEW", "3-month review"], ["ABSENCE_NOTICE", "Absence notice"]];
 /** Checked in, or marked attended by HR. Only they are asked to evaluate. */
 const attendedTraining = (person: Pick<Participant, "checkedInAt" | "attendance">) => !!person.checkedInAt || person.attendance === "COMPLETED";
-const kindLabel = Object.fromEntries(trackerKinds);
+const kindLabel: Record<string, string> = { ...Object.fromEntries(trackerKinds), [MATERIAL_KIND]: "Training material" };
 /** Every word typed must appear in the person's name, staff ID, email or department, in any order. */
 const matchesQuery = (person: Participant, query: string) => {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
@@ -170,8 +171,9 @@ function TrainingEmailDetail({ id, onBack, showNotice }: { id: string; onBack: (
         <div className="card"><span>Scheduled</span><strong>{data.emails.scheduled}</strong><small>{data.emails.failed} failed</small></div>
         <div className="card"><span>Evaluations</span><strong>{data.evaluations.submitted}/{data.evaluations.eligible}</strong><small>{data.evaluations.outstanding} outstanding</small></div>
       </div>
+      <TrainingMaterialCard sessionId={id} ready={data.ready} started={!upcoming} participants={data.participants} onSent={() => void load(true)} showNotice={showNotice} />
       <section className="card data-card journey-card">
-        <div className="section-header tracker-table-head"><div><h3>Participant journeys</h3><p className="journey-sub">Each line follows one person from invitation to the 3-month review. Anyone who doesn’t check in gets an absence notice a week after training instead of an evaluation.</p></div><div className="tracker-filters"><label className="compact-search"><Search size={15} /><input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search name, staff ID or email" aria-label="Search participants" /></label><label className="field">Show<select value={filter} onChange={e => setFilter(e.target.value as typeof filter)}><option value="all">Everyone</option><option value="failed">Failed emails</option><option value="outstanding">Evaluation outstanding</option><option value="no-email">No email address</option></select></label></div></div>
+        <div className="section-header tracker-table-head"><div><h3>Participant journeys</h3><p className="journey-sub">Each line follows one person from invitation to the 3-month review. Anyone who doesn’t check in gets an absence notice a week after training instead of an evaluation.</p></div><div className="tracker-filters"><label className="compact-search"><Search size={15} /><input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search name, staff ID or email" aria-label="Search participants" /></label><label className="field">Show<select value={filter} onChange={e => setFilter(e.target.value as typeof filter)}><option value="all">Everyone</option><option value="failed">Failed emails</option><option value="outstanding">Evaluation outstanding</option><option value="no-email">No email address</option></select></label><ParticipantEmailTools people={people} title={data.title} showNotice={showNotice} /></div></div>
         <div className="journey-list">
           {people.length > 0 && <div className="journey-row journey-phases" aria-hidden="true"><span /><div className="journey-rail-grid"><span style={{ gridColumn: "1 / 3" }}>Before training</span><span style={{ gridColumn: "3 / 4" }}>Training day</span><span style={{ gridColumn: "4 / 9" }}>After training</span></div><span /></div>}
           {people.map(person => {
@@ -184,7 +186,8 @@ function TrainingEmailDetail({ id, onBack, showNotice }: { id: string; onBack: (
                 {ended && (removed
                   ? <button className="participant-action" onClick={() => setRemoved(person, false)}><Undo2 size={13} />Restore participant</button>
                   : ["REQUIRED", "COMPLETED"].includes(person.attendance) && <button className="participant-action remove" onClick={() => setConfirmRemove(person)}><UserMinus size={13} />Remove participant</button>)}
-                {invitable(person) && <button className="participant-action" disabled={busy || !data.ready} onClick={() => void resend(person)}><Send size={13} />Resend invitation</button>}</div>
+                {invitable(person) && <button className="participant-action" disabled={busy || !data.ready} onClick={() => void resend(person)}><Send size={13} />Resend invitation</button>}
+                {person.emails[MATERIAL_KIND]?.state === "FAILED" && <button className="participant-action" disabled={busy || !data.ready} title={person.emails[MATERIAL_KIND].lastError ?? undefined} onClick={() => retry(person.emails[MATERIAL_KIND].id)}><RotateCcw size={13} />Retry material email</button>}</div>
               <ol className="journey-rail-grid journey-rail" style={{ ["--reached" as string]: lastReached(stops) }} aria-label={`Journey for ${person.name}`}>
                 {stops.map(stop => <li key={stop.key} className={`journey-stop ${stop.status}${stop.current ? " current" : ""}`} title={stop.error ?? undefined}>
                   <span className="journey-node" aria-hidden="true">{stop.status === "done" ? <Check size={12} strokeWidth={3} /> : stop.status === "failed" || stop.status === "late" ? "!" : null}</span>

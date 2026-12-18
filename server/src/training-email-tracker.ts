@@ -4,6 +4,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma.js";
 import { ensureDayReminders, processCalendarCancellations, processTrainingEmails, queueCalendarCancellations, reinstateCalendarInvite, trainingEmailReady } from "./training-email.js";
 import { attendedTraining, eligibleTrainingEmailRecipient, reminderProgress } from "./training-email-schedule.js";
+import { processMaterialEmails } from "./training-material.js";
 
 // Emails in the order a participant receives them.
 export const trackerKinds = ["INVITATION", "REMINDER", "FOLLOW_UP", "SUMMARY_REMINDER", "HOD_SUMMARY", "SUPERIOR_REVIEW", "ABSENCE_NOTICE"] as const;
@@ -197,7 +198,7 @@ export function createTrainingEmailTrackerRouter() {
     const result = await prisma.trainingEmailJob.updateMany({ where: { id: param(req.params.id), status: "FAILED", expiresAt: { gt: new Date() }, session: { archivedAt: null } }, data: { status: "PENDING", attempts: 0, dueAt: new Date(), lastError: null } });
     if (!result.count) throw new HttpError(409, "This email can no longer be retried. Refresh to see its latest status.");
     res.json({ queued: true });
-    void processTrainingEmails().catch(() => {});
+    void processTrainingEmails().then(() => processMaterialEmails()).catch(() => {});
   }));
 
   return router;
